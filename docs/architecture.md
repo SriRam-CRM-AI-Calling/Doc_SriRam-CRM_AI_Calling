@@ -13,6 +13,12 @@ Lead or inbound phone call -> tenant-aware scheduler -> VoiceLink admission and 
 - React/Vite health page calls /api/health through the dev proxy.
 - Voice modules under backend/app/voice are provenance copies only and are not imported by the app.
 
+## M1 identity boundary
+- `users` hold global login identity; `is_platform_owner` grants platform scope. `memberships` attach non-owner users to clinics with clinic_admin, receptionist or doctor roles.
+- Access JWTs carry the selected clinic ID, but every request reloads the user, membership and clinic enabled state from PostgreSQL. Clinic routes take the current clinic from that server-side check and filter user/membership reads by it.
+- Access and refresh JWTs share a database-backed session ID. Refresh rotation and logout revoke both token types immediately. Browser mutations require the CSRF cookie/header pair. Failed logins are counted by a keyed email fingerprint in the audit log.
+- M1 adds no patient, lead, appointment, billing or call data. Production credentials and cloud services remain unprovisioned.
+
 ## Runtime and deployment boundary
 - Production runtime must not depend on the developer's computer: frontend, API, worker, PostgreSQL, queue state, recordings/object storage, secrets, DNS and deployment jobs must be remote hosted services.
 - Docker Compose and local `.venv`/`node_modules` are optional development tools only. The locally running Compose stack is not a production service and may be stopped without affecting a deployed environment.

@@ -1,7 +1,23 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from app.api.auth import router as auth_router
+from app.api.clinic import router as clinic_router
 from app.api.health import router as health_router
+from app.api.owner import router as owner_router
 from app.core.config import settings
+from app.core.auth import signing_key
 
-app = FastAPI(title=settings.app_name)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    signing_key()  # Fail startup if a hosted environment lacks a strong key.
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.include_router(health_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
+app.include_router(owner_router, prefix="/api")
+app.include_router(clinic_router, prefix="/api")

@@ -1,5 +1,12 @@
 # Changes and Security Impact
 
+## 2026-12-14 — M1 Tenancy and authentication
+- Added authenticated clinic/owner APIs and database-backed role checks. Clinic user reads and writes constrain membership queries by the authenticated clinic ID; a cross-clinic receptionist lookup is tested to return 404.
+- Added Argon2 password hashes, signed short-lived access cookies, database-backed rotating sessions that revoke access and refresh tokens on logout, host-only httpOnly auth cookies, a readable CSRF cookie/header pair, and DB-backed failed-login throttling. Production requires a separately supplied signing secret.
+- Added audit rows for login, user create, role change, clinic state changes and logout. Email/password input limits and unique constraints are enforced; API responses contain no password hashes, tokens or provider credentials.
+- Demo seed requires environment-provided email/password values. No seed credentials or patient records are committed. Local Compose remains development-only; no production data or calls were touched.
+- Remaining security work: cloud secret management and deployment, formal security audit, password reset, and future clinic/patient encryption. No compliance certification claimed.
+
 ## 2026-12-14 — M0 Repo Bootstrap
 - Created a fresh project baseline; the source repository remains read-only.
 - Added a public health-only endpoint with constant status output; it does not query clinic data or expose settings.

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://doccrm:local-only-change-me@127.0.0.1:5433/doccrm"
     )
+    jwt_secret: SecretStr | None = None
 
 
 

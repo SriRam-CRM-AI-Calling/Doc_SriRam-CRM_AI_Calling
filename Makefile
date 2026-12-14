@@ -11,11 +11,11 @@ test:
 	cd frontend && npm test -- --run
 
 lint:
-	python -m ruff check --config backend/pyproject.toml backend/app/main.py backend/app/api backend/app/core backend/app/models backend/app/workers backend/tests/test_health.py backend/alembic/env.py
+	python -m ruff check --config backend/pyproject.toml backend/app/main.py backend/app/api backend/app/core backend/app/models backend/app/workers backend/app/seed.py backend/tests/test_health.py backend/tests/test_identity.py backend/alembic/env.py backend/alembic/versions
 	cd frontend && npm run build
 
 migrate:
 	docker compose --env-file infra/.env.example -f infra/docker-compose.yml exec -T api python -m alembic -c alembic.ini upgrade head
 
 seed:
-	@echo No application seed data exists in M0.
+	docker compose --env-file infra/.env.example -f infra/docker-compose.yml run --rm -e SEED_OWNER_EMAIL -e SEED_OWNER_PASSWORD -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD -e SEED_RECEPTIONIST_EMAIL -e SEED_RECEPTIONIST_PASSWORD api python -m app.seed

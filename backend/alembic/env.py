@@ -1,6 +1,7 @@
 import asyncio
 
 from alembic import context
+from app import models  # noqa: F401 — register M1 metadata
 from app.core.config import settings
 from app.models.base import Base
 from sqlalchemy import pool
