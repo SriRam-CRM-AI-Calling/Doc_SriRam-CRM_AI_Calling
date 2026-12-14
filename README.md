@@ -8,8 +8,11 @@ Fresh, multi-clinic healthcare CRM and voice-assistant repository. The supplied 
    - Windows: .venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
    - macOS/Linux: python -m pip install -r backend/requirements-dev.txt
 3. In frontend, run npm ci.
-4. Start the development stack with make up. The dashboard is at http://localhost:5173 and API health is at http://localhost:8001/api/health.
+4. Optionally start the local development stack with make up. The dashboard is at http://localhost:5173 and API health is at http://localhost:8001/api/health. This stack is not used by production.
 5. PostgreSQL is bound to 127.0.0.1 only. infra/.env.example contains development-only placeholders; generate fresh credentials for any non-local environment.
+
+## Production deployment boundary
+Production must run entirely on hosted infrastructure and must not rely on this workstation, its Docker containers, local database volume, `.venv`, or `node_modules`. GitHub is the source/CI/CD control plane; deploys go to the selected cloud account. The current target direction is AWS `ap-south-1`; Supabase hosted PostgreSQL is still under evaluation. No cloud infrastructure has been provisioned yet.
 
 ## Checks
 - make test

@@ -15,3 +15,4 @@ Connect GitHub to finish the private-repo push; M0 is otherwise complete locally
 - The source security-audit instructions require exact scope, usage estimate and explicit approval before the Cloudflare audit skill runs. No audit has run.
 - This environment does not expose the requested security-audit skill/plugin. M0 has no clinic-data routes to probe; revisit before later security review.
 - Source security.py is Vobiz-oriented and is not Fernet encryption; it remains isolated and unwired.
+- Production must not depend on the developer workstation; local Compose is optional dev-only. Supabase Mumbai PostgreSQL is being evaluated but is not selected or provisioned.

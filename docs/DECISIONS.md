@@ -7,6 +7,8 @@
 | 2026-12-14 | PostgreSQL 16 + async SQLAlchemy/Alembic | Multi-clinic isolation and transactional booking/jobs. |
 | 2026-12-14 | PostgreSQL jobs table; no Redis/BullMQ in v1 | One Python worker is sufficient for the starting deployment. Revisit at 20+ clinics. |
 | 2026-12-14 | VoiceLink + Gemini Live (Vertex) for v1 | One engine first; use separate client_id/bot for this project. |
-| 2026-12-14 | AWS ap-south-1, private S3, Docker Compose | New account and resources; local project only until credentials and cloud are prepared. |
+| 2026-12-14 | Production is cloud-only; local Compose is optional development tooling | No production API, worker, database, storage, secret or deployment dependency may rely on the developer's computer. GitHub stores code and runs automation; it does not host the production runtime. |
+| 2026-12-14 | AWS ap-south-1 and private S3 remain the target direction; cloud compute layout is pending AWS account setup | Keep production services remote and colocated where practical; configure infrastructure after the owner creates the AWS account. |
+| 2026-12-14 | Supabase managed PostgreSQL is under evaluation, not selected | Mumbai ap-south-1 is available. Confirm data processing, plan/backups, Postgres version, connection mode/limits, and worker networking before choosing. Transaction pooling needs asyncpg prepared statements disabled. |
 | 2026-12-14 | M0 does not implement JEV/CDM | Terms are not defined in the source blueprint; clarification is needed before voice/tool work. |
 | 2026-12-14 | Local Compose publishes API on 8001 and Postgres on 5433 by default | Existing local services already use 8000 and 5432; both new ports remain bound to loopback. |
