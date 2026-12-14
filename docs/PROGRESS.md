@@ -1,7 +1,7 @@
 # Project Progress
 
 ## Current module: M0 Repo Bootstrap
-Status: M0 verified; local commit pending
+Status: M0 complete locally; private GitHub push pending connection
 
 ### Done so far
 - Read and extracted all 31 source blueprint pages; source PDF retained under docs/source.
@@ -12,11 +12,13 @@ Status: M0 verified; local commit pending
 - Added Compose, Make targets, cross-AI rules and requirements/security docs.
 - Copied 13 allowed voice files and legacy test; test is module-skipped until M6.
 
-### Remaining for M0
+### Verified
 - Compose stack is running with API on loopback port 8001, PostgreSQL on 5433, frontend on 5173 and worker placeholder; API health returns `ok`, frontend responds HTTP 200, and Alembic upgrade completes.
 - Scoped Ruff passes; all 13 allow-listed voice files match source SHA-256 hashes; no forbidden files are tracked.
 - Source repository was not edited. GitHub CLI is not installed and no remote is configured; private repo creation/push needs an authenticated GitHub connection.
-- M0 local commit remains to be created.
+
+### Remaining for M0
+- Connect GitHub, create the private `Doc_CRM_AI_Calling` repository and push branch `codex/m0-repo-bootstrap`.
 
 ## Needs later
 - M1: tenant/auth/owner console.

@@ -1,13 +1,13 @@
 # Handoff
 
 ## Current state
-M0 implementation is verified on branch codex/m0-repo-bootstrap in the new folder DOC_CRM_AI_Calling. Do not edit or push the source repository. The new repo contains the plan, backend health API, frontend health page, Compose scaffolding, docs and copied-but-unwired voice modules. The local Compose stack is running on loopback ports 8001, 5433 and 5173; API health returns `ok`, frontend responds HTTP 200 and the Alembic upgrade completed.
+M0 implementation and reviewer follow-ups are verified and committed locally on branch codex/m0-repo-bootstrap in the new folder DOC_CRM_AI_Calling. Do not edit or push the source repository. The new repo contains the plan, backend health API, frontend health page, Compose scaffolding, docs and copied-but-unwired voice modules. The local Compose stack is running on loopback ports 8001, 5433 and 5173; API health returns `ok`, frontend responds HTTP 200 and the Alembic upgrade completed.
 
 ## How to resume
-Read AGENTS.md, docs/BLUEPRINT.md, docs/PROGRESS.md and docs/tasks/T-001.md. Create the M0 commit. GitHub CLI is absent and no remote is configured; push requires connecting an authenticated GitHub account for the requested private repository. Do not start M1 in this session.
+Read AGENTS.md, docs/BLUEPRINT.md, docs/PROGRESS.md and docs/tasks/T-001.md. Connect GitHub, create the requested private repository and push branch codex/m0-repo-bootstrap. Then start M1 tenancy/auth as a separate module/session.
 
 ## Next step
-Complete M0 verification and commit. Then start M1 tenancy/auth as a separate module/session.
+Connect GitHub to finish the private-repo push; M0 is otherwise complete locally. Start M1 tenancy/auth as a separate module/session.
 
 ## Open items
 - User requested LLM, JEV and CDM in the calling flow; JEV and CDM are undefined in the PDF/code and need clarification before M6/M7.
