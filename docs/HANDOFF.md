@@ -1,19 +1,20 @@
 # Handoff
 
 ## Current state
-M1 tenancy/auth and owner-console work is checkpointed on branch `codex/m1-tenancy-auth` in the new folder DOC_CRM_AI_Calling. The user is handing development to Antigravity because quota is low. Do not edit or push the source repository. M1 adds clinic/user/membership/audit/session schema, cookie auth, role-scoped APIs, role-aware frontend and an environment-driven demo seed. The 13 copied voice modules remain unwired.
+M1 tenancy/auth and owner-console work is complete and verified on branch `codex/m1-tenancy-auth` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M1 adds clinic/user/membership/audit/session schema, cookie auth, role-scoped APIs, role-aware frontend and an environment-driven demo seed. The 13 copied voice modules remain unwired.
 
 ## How to resume
-Read AGENTS.md, docs/BLUEPRINT.md (M1 on source page 20), docs/PROGRESS.md and docs/tasks/T-002.md. Continue M1 on the existing branch. The two M1 migrations are `0001_m1_identity.py` and `0002_m1_timestamps.py`; do not edit them. Finish verification and security review before marking M1 complete. M2 starts in a later module/session.
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and the next module's task doc before starting M2 (clinic setup and templates). The two M1 migrations are `0001_m1_identity.py` and `0002_m1_timestamps.py`; do not edit them.
 
 ## Next step
-Run final backend pytest/Ruff and frontend Vitest/build after the latest changes. Rebuild the new project's Compose images and smoke-check health, unauthenticated `/api/auth/me`, login and logout with temporary dev credentials. Run `alembic check`. Resolve any failures, update PROGRESS/CHANGES/HANDOFF, then make a small finishing commit. Connect GitHub to create/push the requested private repository; no remote is configured yet.
+Start M2 (clinic setup and templates) on a new module branch when requested. Connect GitHub to create/push the requested private repository; no remote is configured yet.
 
 ## Verified so far
-- Before the last small `main.py` startup-key guard change: backend `12 passed, 1 legacy skip`; Ruff passed. Frontend agent's latest run: `8 passed`, production build passed after refresh/nav/password fixes.
-- M1 migration applied to the local development PostgreSQL; `alembic check` reported no model/schema drift.
-- Compose smoke before final auth review fixes: health `ok`, unauthenticated `/api/auth/me` returned 401, frontend returned HTTP 200. Images need a final rebuild because backend/frontend code changed after that build.
-- Reviewer identified staff-email exposure, delayed access-token revocation, missing frontend refresh, short form password limit, missing nav labels and missing seed audit rows. Code fixes are in the checkpoint, but final full verification remains.
+- Backend: `12 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`) after fixing import order in `backend/app/main.py`.
+- Frontend: Vitest `8 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, unauthenticated `/api/auth/me` returned 401, frontend returned HTTP 200, and a temporary dev `platform_owner` login -> `/api/auth/me` (200) -> logout (204) -> `/api/auth/me` (401) smoke check passed and was cleaned up.
+- Security review: cross-clinic lookup returns 404, disabled clinics are blocked (403), access/refresh tokens revoke immediately on logout, CSRF double-submit cookie/header is enforced, and no credentials or seed passwords are committed or returned by APIs.
 
 ## Code map
 - Backend models/migrations: `backend/app/models/identity.py`, `backend/alembic/versions/0001_m1_identity.py`, `0002_m1_timestamps.py`.

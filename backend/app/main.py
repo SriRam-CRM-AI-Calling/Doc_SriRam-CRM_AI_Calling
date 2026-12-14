@@ -6,8 +6,8 @@ from app.api.auth import router as auth_router
 from app.api.clinic import router as clinic_router
 from app.api.health import router as health_router
 from app.api.owner import router as owner_router
-from app.core.config import settings
 from app.core.auth import signing_key
+from app.core.config import settings
 
 
 @asynccontextmanager

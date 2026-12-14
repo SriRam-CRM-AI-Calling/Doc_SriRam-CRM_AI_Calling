@@ -5,6 +5,7 @@
 - Added Argon2 password hashes, signed short-lived access cookies, database-backed rotating sessions that revoke access and refresh tokens on logout, host-only httpOnly auth cookies, a readable CSRF cookie/header pair, and DB-backed failed-login throttling. Production requires a separately supplied signing secret.
 - Added audit rows for login, user create, role change, clinic state changes and logout. Email/password input limits and unique constraints are enforced; API responses contain no password hashes, tokens or provider credentials.
 - Demo seed requires environment-provided email/password values. No seed credentials or patient records are committed. Local Compose remains development-only; no production data or calls were touched.
+- Verification follow-up: fixed import ordering in `backend/app/main.py` for Ruff; verified backend pytest (12 passed, 1 legacy skip), Ruff, frontend Vitest (8 passed), Vite production build, `alembic check`, and rebuilt Compose smoke checks (health, unauthenticated 401, frontend 200, and temporary login/logout cleaned up afterwards).
 - Remaining security work: cloud secret management and deployment, formal security audit, password reset, and future clinic/patient encryption. No compliance certification claimed.
 
 ## 2026-12-14 — M0 Repo Bootstrap
