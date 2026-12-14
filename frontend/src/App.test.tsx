@@ -97,3 +97,20 @@ test("sends the CSRF cookie when creating a clinic", async () => {
   }));
   document.cookie = "doccrm_csrf=; Max-Age=0";
 });
+
+test("clinic_admin can open onboarding wizard and preview merged AI prompt", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "admin@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "clinic_admin" }));
+    if (url.endsWith("/api/clinic/users")) return Promise.resolve(response({ items: [] }));
+    if (url.endsWith("/api/clinic/settings")) return Promise.resolve(response({ version: 1, settings: { agent_name: "Asha", agent_gender: "female", languages: ["hi", "en"], greeting_override: "", calling_window_start: "09:00", calling_window_end: "20:00", emergency_number: "112", transfer_number: "", duty_doctor_number: "", do_not_say: [], offers: [], review_link: "", map_link: "", whatsapp_enabled: true } }));
+    if (url.includes("/api/clinic/agent-preview")) return Promise.resolve(response({ call_type: "new_lead", template_version: 1, settings_version: 1, merged_prompt: "MERGED_LAYER_1_2_3" }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Clinic setup wizard" }));
+  expect(await screen.findByRole("heading", { name: "Clinic setup" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "5. AI agent" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
+  expect(await screen.findByText("MERGED_LAYER_1_2_3")).toBeInTheDocument();
+});

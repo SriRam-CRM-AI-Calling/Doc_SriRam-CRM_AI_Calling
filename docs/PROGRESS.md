@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M1 Tenancy, auth and owner console
-Status: M1 complete and verified on branch `codex/m1-tenancy-auth`; private GitHub push and M2 remain pending
+## Current module: M2 Clinic setup and templates
+Status: M2 complete and verified on branch `feat/m2-clinic-setup`; private GitHub push and M3 remain pending
+
+### M2 implemented
+- Added M2 schema and additive migration `0003_m2_clinic_setup.py`: `clinic_settings` (versioned JSON), `branches`, `doctors`, `services` (fee in paise), `doctor_schedules`, `schedule_exceptions`, `faqs`, `agent_templates`.
+- Added Layer 1 master prompt (`backend/app/ai/prompts/master.md`), 7 copy-on-create `agent_templates` (`new_lead`, `inbound`, `reminder`, `delay`, `post_care`, `review`, `recall`), and `GET /api/clinic/agent-preview`.
+- Added clinic-scoped setup APIs, CSV/XLSX fixed-column import (`/api/clinic/import/{kind}`), and `platform_owner`-only template editor endpoints (`/api/owner/clinics/{clinic_id}/templates`).
+- Added 6-step frontend onboarding wizard (`ClinicSetupWizard.tsx`) and owner template editor UI.
+- Verified PostgreSQL migration (`0003_m2_clinic_setup`) + `alembic check` (no drift), backend `pytest` (16 passed, 1 legacy skip), Ruff (`All checks passed!`), frontend Vitest (9 passed), Vite production build, and rebuilt Compose smoke checks.
+
+## Previous module: M1 Tenancy, auth and owner console
+Status: Complete and verified on `codex/m1-tenancy-auth` (`46fd581`)
 
 ### M1 implemented
 - Clinics, users, clinic memberships, audit log and revocable refresh sessions with two additive Alembic revisions.

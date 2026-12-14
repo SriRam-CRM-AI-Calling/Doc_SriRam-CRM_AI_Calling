@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import hash_password
 from app.core.database import SessionFactory
 from app.models.identity import AuditLog, Clinic, Membership, User
+from app.services.templates import seed_clinic_defaults
 
 DEMO_SLUG = "demo-dental-clinic-ranchi"
 DEMO_NAME = "Demo Dental Clinic, Ranchi"
@@ -42,6 +43,7 @@ async def seed(db: AsyncSession, entries: list[tuple[str, str, str]]) -> None:
         clinic = Clinic(name=DEMO_NAME, slug=DEMO_SLUG)
         db.add(clinic)
         await db.flush()
+    await seed_clinic_defaults(db, clinic.id)
     owner_id = None
     for email, password, role in entries:
         user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()

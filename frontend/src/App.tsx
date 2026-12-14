@@ -1,5 +1,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Clinic, type Role, type Session, type User } from "./api";
+import { ClinicSetupWizard } from "./ClinicSetupWizard";
+
+type OwnerTemplate = { id: string; call_type: string; version: number; prompt_text: string; tools: string[]; outcomes: string[] };
 
 type AuthState = { kind: "loading" } | { kind: "signed_out" } | { kind: "error" } | { kind: "signed_in"; session: Session };
 
@@ -50,6 +53,9 @@ function OwnerConsole() {
   const [adminClinic, setAdminClinic] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
+  const [tplClinic, setTplClinic] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<OwnerTemplate[]>([]);
+  const [tplText, setTplText] = useState<Record<string, string>>({});
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -85,6 +91,28 @@ function OwnerConsole() {
     finally { setBusy(false); }
   }
 
+  async function openTemplates(clinicId: string) {
+    setBusy(true); setError("");
+    try {
+      const res = await api<{ items: OwnerTemplate[] }>(`/api/owner/clinics/${encodeURIComponent(clinicId)}/templates`);
+      setTplClinic(clinicId); setTemplates(res.items);
+      setTplText(Object.fromEntries(res.items.map((t) => [t.call_type, t.prompt_text])));
+    } catch (cause) { setError(cause instanceof ApiError ? cause.message : "Could not load templates."); }
+    finally { setBusy(false); }
+  }
+
+  async function saveTemplate(tpl: OwnerTemplate) {
+    if (!tplClinic) return;
+    setBusy(true); setError("");
+    try {
+      await api(`/api/owner/clinics/${encodeURIComponent(tplClinic)}/templates/${encodeURIComponent(tpl.call_type)}`, "PUT", {
+        prompt_text: tplText[tpl.call_type] ?? tpl.prompt_text, tools: tpl.tools, outcomes: tpl.outcomes,
+      });
+      await openTemplates(tplClinic);
+    } catch (cause) { setError(cause instanceof ApiError ? cause.message : "Could not save template."); }
+    finally { setBusy(false); }
+  }
+
   return <section className="content-area" aria-label="Owner console">
     <div className="section-heading"><div><p className="eyebrow">PLATFORM</p><h2>Clinics</h2><p className="muted">Manage clinic access and administrators.</p></div><span className="count-pill">{clinics.length} clinics</span></div>
     {error && <ErrorMessage message={error} />}
@@ -95,13 +123,16 @@ function OwnerConsole() {
     </form></div>
     {loading ? <p role="status">Loading clinics…</p> : clinics.length === 0 ? <p className="card empty-state">No clinics yet.</p> : <div className="card table-wrap"><table><thead><tr><th>Clinic</th><th>Slug</th><th>Status</th><th>Actions</th></tr></thead><tbody>{clinics.map((clinic) => <tr key={clinic.id}>
       <td className="strong">{clinic.name}</td><td>{clinic.slug}</td><td><span className={clinic.enabled ? "badge badge-active" : "badge"}>{clinic.enabled ? "Active" : "Disabled"}</span></td>
-      <td className="actions"><button className="button-subtle" disabled={busy} onClick={() => void toggle(clinic)}>{clinic.enabled ? "Disable" : "Enable"}</button><button className="button-subtle" onClick={() => setAdminClinic(clinic.id)}>Add admin</button></td>
+      <td className="actions"><button className="button-subtle" disabled={busy} onClick={() => void toggle(clinic)}>{clinic.enabled ? "Disable" : "Enable"}</button><button className="button-subtle" onClick={() => setAdminClinic(clinic.id)}>Add admin</button><button className="button-subtle" onClick={() => void openTemplates(clinic.id)}>Templates</button></td>
     </tr>)}</tbody></table></div>}
     {adminClinic && <div className="card modal-card"><div className="section-heading"><h3>Add clinic admin</h3><button className="button-subtle" onClick={() => setAdminClinic(null)}>Cancel</button></div><form className="inline-form" onSubmit={createAdmin}>
       <label>Email<input type="email" required maxLength={254} value={adminEmail} onChange={(event) => setAdminEmail(event.target.value)} /></label>
       <label>Temporary password<input type="password" required minLength={12} value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} /></label>
       <button className="button-primary" disabled={busy}>Create admin</button>
     </form></div>}
+    {tplClinic && <div className="card modal-card"><div className="section-heading"><h3>Agent templates (owner only)</h3><button className="button-subtle" onClick={() => setTplClinic(null)}>Close</button></div>
+      {templates.map((tpl) => <div key={tpl.id} className="form-stack"><strong>{tpl.call_type} (v{tpl.version})</strong><textarea rows={4} value={tplText[tpl.call_type] ?? tpl.prompt_text} onChange={(e) => setTplText({ ...tplText, [tpl.call_type]: e.target.value })} /><button className="button-subtle" disabled={busy} onClick={() => void saveTemplate(tpl)}>Save {tpl.call_type}</button></div>)}
+    </div>}
   </section>;
 }
 
@@ -157,6 +188,7 @@ function roleLabel(role: Role) {
 function Workspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
   const owner = session.role === "platform_owner";
   const [section, setSection] = useState<"dashboard" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
+  const [settingsTab, setSettingsTab] = useState<"team" | "wizard">("team");
   const [logoutError, setLogoutError] = useState("");
   return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">+</span><div><strong>Doctor CRM</strong><small>AI CALLING</small></div></div>
     <p className="nav-caption">NAVIGATION</p><nav aria-label="Main navigation">
@@ -169,7 +201,10 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => Pr
     </nav><div className="sidebar-bottom"><span className="role-chip">{roleLabel(session.role)}</span><small>{session.user.email}</small></div></aside>
     <div className="main-column"><header className="topbar"><div><span className="eyebrow">{owner ? "OWNER CONSOLE" : "CLINIC WORKSPACE"}</span><h1>{owner ? "Platform overview" : session.clinic?.name ?? "Clinic workspace"}</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
       {logoutError && <ErrorMessage message={logoutError} />}
-      {owner ? <OwnerConsole /> : session.role === "clinic_admin" && section === "settings" ? <ClinicUsers /> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><div className="card empty-state">Your clinic workspace is ready. More tools will appear here as they become available.</div></section>}
+      {owner ? <OwnerConsole /> : session.role === "clinic_admin" && section === "settings" ? <>
+        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button></div>
+        {settingsTab === "team" ? <ClinicUsers /> : <ClinicSetupWizard />}
+      </> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><div className="card empty-state">Your clinic workspace is ready. More tools will appear here as they become available.</div></section>}
     </div></div>;
 }
 

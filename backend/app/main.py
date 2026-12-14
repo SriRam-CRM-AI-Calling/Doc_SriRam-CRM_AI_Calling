@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from app.api.auth import router as auth_router
 from app.api.clinic import router as clinic_router
+from app.api.clinic_setup import router as clinic_setup_router
 from app.api.health import router as health_router
 from app.api.owner import router as owner_router
 from app.core.auth import signing_key
@@ -21,3 +22,4 @@ app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(owner_router, prefix="/api")
 app.include_router(clinic_router, prefix="/api")
+app.include_router(clinic_setup_router, prefix="/api")

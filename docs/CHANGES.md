@@ -1,5 +1,11 @@
 # Changes and Security Impact
 
+## 2026-12-14 — M2 Clinic setup and templates
+- Added clinic-owned setup tables (`clinic_settings`, `branches`, `doctors`, `services`, `doctor_schedules`, `schedule_exceptions`, `faqs`, `agent_templates`), each carrying `clinic_id` and filtered by the authenticated clinic context; cross-clinic deletes and schedule references return 404.
+- Enforced `clinic_admin` role + CSRF checks on all clinic setup mutations and `platform_owner` role + CSRF checks on `agent_templates` edits; `receptionist` and `doctor` roles have read-only access.
+- Bounded CSV/XLSX uploads to `.csv`/`.xlsx` extensions, 2 MB max size, and 500 max rows with Pydantic validation.
+- Versioned `clinic_settings` and `agent_templates` writes with `audit_log` entries (`settings_updated`, `template_updated`). No patient records, credentials, or live VoiceLink calls were added.
+
 ## 2026-12-14 — M1 Tenancy and authentication
 - Added authenticated clinic/owner APIs and database-backed role checks. Clinic user reads and writes constrain membership queries by the authenticated clinic ID; a cross-clinic receptionist lookup is tested to return 404.
 - Added Argon2 password hashes, signed short-lived access cookies, database-backed rotating sessions that revoke access and refresh tokens on logout, host-only httpOnly auth cookies, a readable CSRF cookie/header pair, and DB-backed failed-login throttling. Production requires a separately supplied signing secret.

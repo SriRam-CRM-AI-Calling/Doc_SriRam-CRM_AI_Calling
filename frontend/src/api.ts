@@ -36,3 +36,24 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+export async function apiUpload<T>(path: string, file: File): Promise<T> {
+  const csrf = csrfToken();
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(base + path, {
+    method: "POST",
+    credentials: "include",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+    body: form,
+  });
+  if (!response.ok) {
+    let message = `Upload failed (${response.status})`;
+    try {
+      const data = (await response.json()) as { detail?: string };
+      if (typeof data.detail === "string") message = data.detail;
+    } catch { /* Ignore non-JSON error bodies. */ }
+    throw new ApiError(response.status, message);
+  }
+  return response.json() as Promise<T>;
+}

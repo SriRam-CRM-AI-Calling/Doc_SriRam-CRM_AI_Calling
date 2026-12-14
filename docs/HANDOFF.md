@@ -1,20 +1,19 @@
 # Handoff
 
 ## Current state
-M1 tenancy/auth and owner-console work is complete and verified on branch `codex/m1-tenancy-auth` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M1 adds clinic/user/membership/audit/session schema, cookie auth, role-scoped APIs, role-aware frontend and an environment-driven demo seed. The 13 copied voice modules remain unwired.
+M2 clinic setup and agent templates work is complete and verified on branch `feat/m2-clinic-setup` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M2 adds versioned clinic settings, branches, doctors, services (paise), weekly schedules, schedule exceptions, FAQs, CSV/XLSX fixed-column upload, Layer 1 master prompt, 7 copy-on-create agent templates, agent preview, and the 6-step onboarding wizard. The 13 copied voice modules remain unwired.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and the next module's task doc before starting M2 (clinic setup and templates). The two M1 migrations are `0001_m1_identity.py` and `0002_m1_timestamps.py`; do not edit them.
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-003.md`. Start M3 (Patient and lead CRM) on a new module branch when requested. Do not edit existing migrations (`0001`–`0003`).
 
 ## Next step
-Start M2 (clinic setup and templates) on a new module branch when requested. Connect GitHub to create/push the requested private repository; no remote is configured yet.
+Start M3 (Patient and lead CRM: encrypted phone + lookup hash, deduplication, lead stages/kanban, CSV/XLSX column mapping) when requested. Connect GitHub to create/push the requested private repository; no remote is configured yet.
 
 ## Verified so far
-- Backend: `12 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`) after fixing import order in `backend/app/main.py`.
-- Frontend: Vitest `8 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
-- Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, unauthenticated `/api/auth/me` returned 401, frontend returned HTTP 200, and a temporary dev `platform_owner` login -> `/api/auth/me` (200) -> logout (204) -> `/api/auth/me` (401) smoke check passed and was cleaned up.
-- Security review: cross-clinic lookup returns 404, disabled clinics are blocked (403), access/refresh tokens revoke immediately on logout, CSRF double-submit cookie/header is enforced, and no credentials or seed passwords are committed or returned by APIs.
+- Backend: `16 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`).
+- Frontend: Vitest `9 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `0003_m2_clinic_setup` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
 
 ## Code map
 - Backend models/migrations: `backend/app/models/identity.py`, `backend/alembic/versions/0001_m1_identity.py`, `0002_m1_timestamps.py`.
