@@ -1,0 +1,24 @@
+# Project Progress
+
+## Current module: M0 Repo Bootstrap
+Status: M0 verified; local commit pending
+
+### Done so far
+- Read and extracted all 31 source blueprint pages; source PDF retained under docs/source.
+- Created new repository on branch codex/m0-repo-bootstrap; old source repo remains unchanged.
+- Added backend dependencies, health tests and route; backend tests pass (2 passed, 1 legacy module skipped by design).
+- Added async SQLAlchemy session factory, Alembic wiring and worker placeholder.
+- Added React health page; Vitest passes (2 tests) and Vite production build succeeds.
+- Added Compose, Make targets, cross-AI rules and requirements/security docs.
+- Copied 13 allowed voice files and legacy test; test is module-skipped until M6.
+
+### Remaining for M0
+- Compose stack is running with API on loopback port 8001, PostgreSQL on 5433, frontend on 5173 and worker placeholder; API health returns `ok`, frontend responds HTTP 200, and Alembic upgrade completes.
+- Scoped Ruff passes; all 13 allow-listed voice files match source SHA-256 hashes; no forbidden files are tracked.
+- Source repository was not edited. GitHub CLI is not installed and no remote is configured; private repo creation/push needs an authenticated GitHub connection.
+- M0 local commit remains to be created.
+
+## Needs later
+- M1: tenant/auth/owner console.
+- M5: AWS QA environment before any live VoiceLink calls.
+- M6/M7: replace legacy persistence and Vobiz-specific assumptions with VoiceLink/Vertex interfaces. Clarify JEV and CDM before designing the call orchestration.

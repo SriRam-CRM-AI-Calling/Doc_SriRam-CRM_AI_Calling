@@ -1,0 +1,9 @@
+# Changes and Security Impact
+
+## 2026-12-14 — M0 Repo Bootstrap
+- Created a fresh project baseline; the source repository remains read-only.
+- Added a public health-only endpoint with constant status output; it does not query clinic data or expose settings.
+- Added local Postgres/API/worker/frontend Compose services; Postgres, API and frontend publish only on loopback.
+- Added example environment placeholders only. No actual API keys, tokens, patient records, recordings, database, .env or private keys are included.
+- Copied the 13 blueprint-allow-listed legacy voice files. They are not imported by the M0 app. The copied security.py is Vobiz-specific, does not implement Fernet encryption, and must not authenticate VoiceLink streams.
+- Audit status: no security audit run. No compliance claim.

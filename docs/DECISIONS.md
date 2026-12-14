@@ -1,0 +1,12 @@
+# Decisions
+
+| Date | Decision | Reason / status |
+|---|---|---|
+| 2026-12-14 | Fresh repository; old AI calling repo is read-only | Doctor CRM is a separate product. Reuse only the allow-listed voice files. |
+| 2026-12-14 | Healthcare only for v1 | Other domains are out of scope. |
+| 2026-12-14 | PostgreSQL 16 + async SQLAlchemy/Alembic | Multi-clinic isolation and transactional booking/jobs. |
+| 2026-12-14 | PostgreSQL jobs table; no Redis/BullMQ in v1 | One Python worker is sufficient for the starting deployment. Revisit at 20+ clinics. |
+| 2026-12-14 | VoiceLink + Gemini Live (Vertex) for v1 | One engine first; use separate client_id/bot for this project. |
+| 2026-12-14 | AWS ap-south-1, private S3, Docker Compose | New account and resources; local project only until credentials and cloud are prepared. |
+| 2026-12-14 | M0 does not implement JEV/CDM | Terms are not defined in the source blueprint; clarification is needed before voice/tool work. |
+| 2026-12-14 | Local Compose publishes API on 8001 and Postgres on 5433 by default | Existing local services already use 8000 and 5432; both new ports remain bound to loopback. |
