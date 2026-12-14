@@ -72,3 +72,9 @@ def _collect_rows(headers: list[str], data_rows: list[list[str]]) -> list[Parsed
         }
         parsed.append(ParsedRow(row_number=idx, data=mapped))
     return parsed
+
+
+def parse_tabular_with_headers(filename: str, raw: bytes) -> tuple[list[str], list[ParsedRow]]:
+    rows = parse_tabular_upload(filename, raw)
+    headers = list(rows[0].data.keys()) if rows else []
+    return headers, rows

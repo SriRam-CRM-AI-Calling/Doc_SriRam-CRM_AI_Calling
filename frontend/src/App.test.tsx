@@ -38,8 +38,11 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   for (const label of ["Dashboard", "Leads", "Patients", "Appointments", "Calls", "Settings"]) {
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   }
-  for (const label of ["Leads", "Patients", "Appointments", "Calls"]) {
+  for (const label of ["Appointments", "Calls"]) {
     expect(screen.getByRole("button", { name: label })).toBeDisabled();
+  }
+  for (const label of ["Leads", "Patients"]) {
+    expect(screen.getByRole("button", { name: label })).toBeEnabled();
   }
   if (role !== "clinic_admin") expect(screen.getByRole("button", { name: "Settings" })).toBeDisabled();
   if (role === "clinic_admin") {
@@ -113,4 +116,17 @@ test("clinic_admin can open onboarding wizard and preview merged AI prompt", asy
   fireEvent.click(screen.getByRole("tab", { name: "5. AI agent" }));
   fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
   expect(await screen.findByText("MERGED_LAYER_1_2_3")).toBeInTheDocument();
+});
+
+test("receptionist can open Leads workspace and view leads table", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.includes("/api/clinic/leads")) return Promise.resolve(response({ items: [{ id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", city: "Ranchi", source: "form", campaign: null, specialty: "Dental", stage: "New", lost_reason: null, score: "warm", consent_source: "form", queued_for_call: false, created_at: "2026-12-14T10:00:00Z" }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Leads" }));
+  expect(await screen.findByText("Aarav Sharma")).toBeInTheDocument();
+  expect(screen.getByText("+919876543210")).toBeInTheDocument();
 });

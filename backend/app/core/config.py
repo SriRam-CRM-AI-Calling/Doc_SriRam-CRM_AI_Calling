@@ -11,6 +11,7 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://doccrm:local-only-change-me@127.0.0.1:5433/doccrm"
     )
     jwt_secret: SecretStr | None = None
+    encryption_key: SecretStr | None = None
 
 
 

@@ -1,18 +1,18 @@
 # Handoff
 
 ## Current state
-M2 clinic setup and agent templates work is complete and verified on branch `feat/m2-clinic-setup` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M2 adds versioned clinic settings, branches, doctors, services (paise), weekly schedules, schedule exceptions, FAQs, CSV/XLSX fixed-column upload, Layer 1 master prompt, 7 copy-on-create agent templates, agent preview, and the 6-step onboarding wizard. The 13 copied voice modules remain unwired.
+M3 patient & lead CRM work is complete and verified on branch `feat/m3-patient-lead-crm` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M3 adds Fernet-encrypted patient PII and notes, E.164 (`+91`) phone deduplication, 8-stage leads pipeline (table + kanban), lead drawer (timeline, notes, tags), patient profile (`opted_out`, `dnd`), and mapped CSV/XLSX lead import with saved `column_mappings` and `queued_for_call` flag.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-003.md`. Start M3 (Patient and lead CRM) on a new module branch when requested. Do not edit existing migrations (`0001`–`0003`).
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-004.md`. Start M4 (Appointments and calendar) on a new module branch when requested. Do not edit existing migrations (`0001`–`0004`).
 
 ## Next step
-Start M3 (Patient and lead CRM: encrypted phone + lookup hash, deduplication, lead stages/kanban, CSV/XLSX column mapping) when requested. Connect GitHub to create/push the requested private repository; no remote is configured yet.
+Start M4 (Appointments, slot engine service + pure AI tool functions, day/week calendar, walk-in linkage) when requested. Connect GitHub to create/push the requested private repository; no remote is configured yet.
 
 ## Verified so far
-- Backend: `16 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`).
-- Frontend: Vitest `9 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0003_m2_clinic_setup` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Backend: `20 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`).
+- Frontend: Vitest `10 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `0004_m3_crm` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
 - Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
 
 ## Code map

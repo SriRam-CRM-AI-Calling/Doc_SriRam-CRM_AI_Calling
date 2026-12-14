@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-14 — M3 Patient and lead CRM
+- Added Fernet encryption at rest for `patients.name_enc`, `patients.phone_enc`, and `notes.content_enc`, plus a keyed HMAC-SHA256 `phone_hash` for clinic-scoped lookup and deduplication. Production requires `ENCRYPTION_KEY` at startup.
+- Enforced `clinic_id` filtering on all `patients`, `leads`, `lead_events`, `tags`, `notes`, `column_mappings`, and `import_jobs` queries; cross-clinic access is tested to return 404.
+- Enforced `clinic_admin`/`receptionist` + CSRF checks on CRM writes and imports, while `doctor` has read-only access. Persisted `consent_source`, `consent_at`, `opted_out`, and `dnd` flags.
+
 ## 2026-12-14 — M2 Clinic setup and templates
 - Added clinic-owned setup tables (`clinic_settings`, `branches`, `doctors`, `services`, `doctor_schedules`, `schedule_exceptions`, `faqs`, `agent_templates`), each carrying `clinic_id` and filtered by the authenticated clinic context; cross-clinic deletes and schedule references return 404.
 - Enforced `clinic_admin` role + CSRF checks on all clinic setup mutations and `platform_owner` role + CSRF checks on `agent_templates` edits; `receptionist` and `doctor` roles have read-only access.

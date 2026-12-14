@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M2 Clinic setup and templates
-Status: M2 complete and verified on branch `feat/m2-clinic-setup`; private GitHub push and M3 remain pending
+## Current module: M3 Patient and lead CRM
+Status: M3 complete and verified on branch `feat/m3-patient-lead-crm`; private GitHub push and M4 remain pending
+
+### M3 implemented
+- Added Fernet encryption at rest (`backend/app/core/crypto.py`) for patient name, phone, and medical/staff notes, keyed HMAC-SHA256 phone lookup hash, and Indian E.164 (`+91`) phone normalization.
+- Added M3 schema and migration `0004_m3_crm.py`: `patients`, `leads`, `lead_events`, `tags`, `notes`, `column_mappings`, `import_jobs`.
+- Added clinic-scoped CRM APIs (`backend/app/api/crm.py`, `backend/app/services/crm.py`): lead filters, manual add-lead with `consent_source`, 8-stage pipeline with `lead_events` timeline, encrypted notes, tags, patient profile with `opted_out`/`dnd` flags, and mapped CSV/XLSX import with saved `column_mappings` and `queued_for_call` flag.
+- Added frontend CRM workspace (`frontend/src/CrmWorkspace.tsx`): leads table + filters, 8-stage kanban with drag/stage change, lead drawer, patient profile, and column-mapping importer.
+- Verified PostgreSQL migration (`0004_m3_crm`) + `alembic check` (no drift), backend `pytest` (20 passed, 1 legacy skip), Ruff (`All checks passed!`), frontend Vitest (10 passed), Vite production build, and rebuilt Compose smoke checks.
+
+## Previous module: M2 Clinic setup and templates
+Status: Complete and verified on `feat/m2-clinic-setup` (`d4d3392`)
 
 ### M2 implemented
 - Added M2 schema and additive migration `0003_m2_clinic_setup.py`: `clinic_settings` (versioned JSON), `branches`, `doctors`, `services` (fee in paise), `doctor_schedules`, `schedule_exceptions`, `faqs`, `agent_templates`.
