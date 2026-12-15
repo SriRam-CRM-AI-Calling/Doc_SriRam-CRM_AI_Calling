@@ -1,18 +1,18 @@
 # Handoff
 
 ## Current state
-M8 (Post-call intelligence & Milestone A Demo) is complete and verified on branch `feat/m8-post-call-intelligence` in DOC_CRM_AI_Calling. Milestone A (Excel leads -> AI call -> slot booked -> summary in CRM) is documented in `docs/DEMO.md`. Do not edit or push the old AI Calling source repository.
+M9 (Calling queue and compliance) is complete and verified on branch `feat/m9-queue-compliance` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, `docs/DEMO.md`, and `docs/tasks/T-008.md`. Start M9 (Calling queue & compliance: `call_jobs`, `FOR UPDATE SKIP LOCKED`, calling window, DND, retries) on a new module branch when requested. Do not edit existing migrations (`0001`–`0007`).
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-009.md`. Start M10 (Lead ingestion: website hook, Meta Lead Ads, Google Ads, speed-to-lead, source report) on a new module branch when requested. Do not edit existing migrations (`0001`–`0008`).
 
 ## Next step
-Start M9 (Calling queue & compliance) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
+Start M10 (Lead ingestion) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
 
 ## Verified so far
-- Backend: `31 passed, 1 skipped` (including `test_post_call.py`) + Ruff (`All checks passed!`).
-- Frontend: Vitest `13 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0007_m8_post_call` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Backend: `33 passed, 1 skipped` (including `test_queue_compliance.py`) + Ruff (`All checks passed!`).
+- Frontend: Vitest `14 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `0008_m9_queue_compliance` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
 - Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
 
 ## Code map

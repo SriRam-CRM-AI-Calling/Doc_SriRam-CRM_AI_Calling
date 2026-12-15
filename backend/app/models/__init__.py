@@ -19,6 +19,7 @@ from app.models.crm import (
     Tag,
 )
 from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, User
+from app.models.queue import CallJob, Campaign, DndNumber
 from app.models.voice_calls import Call, Callback, PhoneNumber
 
 __all__ = [
@@ -28,10 +29,13 @@ __all__ = [
     "AuditLog",
     "Branch",
     "Call",
+    "CallJob",
     "Callback",
+    "Campaign",
     "Clinic",
     "ClinicSettings",
     "ColumnMapping",
+    "DndNumber",
     "Doctor",
     "DoctorSchedule",
     "ImportJob",

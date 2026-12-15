@@ -1,5 +1,9 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M9 Calling queue and compliance
+- Added `dnd_numbers` (Fernet-encrypted phone + clinic-scoped HMAC hash), `campaigns`, and `call_jobs` (`0008_m9_queue_compliance.py`).
+- Enforced pre-dial compliance before every queued dial: clinic enabled, wallet stub, campaign running, DND/opt-out check, `Asia/Kolkata` calling window, and max attempts; `"call mat karo"` in post-call analysis automatically adds to `dnd_numbers` and cancels pending jobs.
+
 ## 2026-12-15 — M8 Post-call intelligence
 - Added Fernet-encrypted `calls.summary_enc`, structured `calls.extracted`, `calls.score_reason`, and clinic-scoped `callbacks` table (`0007_m8_post_call.py`).
 - Enforced `clinic_id` scoping on call analysis, dashboard aggregates, callbacks, and filtered call queries (cross-clinic access returns 404).

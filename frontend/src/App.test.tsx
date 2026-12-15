@@ -39,7 +39,7 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   for (const label of ["Dashboard", "Leads", "Patients", "Appointments", "Calls", "Settings"]) {
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   }
-  for (const label of ["Leads", "Patients", "Appointments", "Calls"]) {
+  for (const label of ["Leads", "Patients", "Appointments", "Calls", "Campaigns"]) {
     expect(screen.getByRole("button", { name: label })).toBeEnabled();
   }
   if (role !== "clinic_admin") expect(screen.getByRole("button", { name: "Settings" })).toBeDisabled();
@@ -175,4 +175,19 @@ test("receptionist can open Calls workspace and inspect summary", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
   expect(await screen.findByText(/Call outcome: booked/)).toBeInTheDocument();
   expect(screen.getByText("Kal slot book kar do")).toBeInTheDocument();
+});
+
+test("receptionist can open Campaigns workspace and view DND count", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.endsWith("/api/clinic/dashboard")) return Promise.resolve(response({ calls_today: 0, connected_pct: 0, appointments_booked_by_ai: 0, hot_leads: 0 }));
+    if (url.endsWith("/api/clinic/campaigns")) return Promise.resolve(response({ items: [{ id: "camp-1", name: "Dental Drive", status: "running", total_count: 5, counts: { pending: 5, processing: 0, completed: 0, failed: 0, cancelled: 0, paused: 0 } }] }));
+    if (url.endsWith("/api/clinic/dnd")) return Promise.resolve(response({ items: [{ id: "d1", phone: "+919876543210", reason: "DND" }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Campaigns" }));
+  expect(await screen.findByText("Dental Drive")).toBeInTheDocument();
+  expect(screen.getByText("DND numbers (1)")).toBeInTheDocument();
 });

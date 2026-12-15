@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from app.core.crypto import decrypt_text, encrypt_text
-from app.models.crm import Lead, LeadEvent
+from app.models.crm import Lead, LeadEvent, Patient
 from app.models.voice_calls import Call, Callback
+from app.services.queue_compliance import add_to_dnd
 from app.services.voice_calls import load_call_transcript
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -94,10 +95,10 @@ def analyze_transcript(
         outcome = "wrong_number"
         score = "cold"
         reason = "Wrong number reported"
-    elif "nahi chahiye" in lower or "not interested" in lower or "mat call" in lower:
+    elif "nahi chahiye" in lower or "not interested" in lower or "mat call" in lower or "call mat karo" in lower:
         outcome = "not_interested"
         score = "cold"
-        reason = "Caller declined interest"
+        reason = "Call mat karo / DND requested" if ("mat call" in lower or "call mat karo" in lower) else "Caller declined interest"
         extracted.sentiment = "negative"
     elif not transcript:
         outcome = "no_answer"
@@ -194,6 +195,16 @@ async def process_call_end(
                         status="pending",
                     )
                 )
+
+            if "dnd" in analysis.score_reason.lower() or "call mat karo" in analysis.score_reason.lower():
+                patient = await db.get(Patient, lead.patient_id)
+                if patient is not None:
+                    await add_to_dnd(
+                        db,
+                        clinic_id=call.clinic_id,
+                        phone=decrypt_text(patient.phone_enc),
+                        reason=analysis.score_reason,
+                    )
     return call
 
 

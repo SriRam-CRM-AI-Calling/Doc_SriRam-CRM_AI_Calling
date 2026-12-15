@@ -9,6 +9,7 @@ from app.api.clinic_setup import router as clinic_setup_router
 from app.api.crm import router as crm_router
 from app.api.health import router as health_router
 from app.api.owner import router as owner_router
+from app.api.queue import router as queue_router
 from app.api.voice import router as voice_router
 from app.core.auth import signing_key
 from app.core.config import settings
@@ -31,3 +32,4 @@ app.include_router(clinic_setup_router, prefix="/api")
 app.include_router(crm_router, prefix="/api")
 app.include_router(appointments_router, prefix="/api")
 app.include_router(voice_router, prefix="/api")
+app.include_router(queue_router, prefix="/api")

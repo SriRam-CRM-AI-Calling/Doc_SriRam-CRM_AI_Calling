@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M8 Post-call intelligence & Milestone A Demo
-Status: M8 complete and verified on branch `feat/m8-post-call-intelligence`; Milestone A complete; private GitHub push and M9+ remain pending
+## Current module: M9 Calling queue and compliance
+Status: M9 complete and verified on branch `feat/m9-queue-compliance`; private GitHub push and M10+ remain pending
+
+### M9 implemented
+- Added `dnd_numbers`, `campaigns`, and `call_jobs` tables (`0008_m9_queue_compliance.py`).
+- Built `backend/app/services/queue_compliance.py`: `FOR UPDATE SKIP LOCKED` job claiming, `Asia/Kolkata` calling window checks + `next_window_start` deferral, `dnd_numbers` / `opted_out` cancellation, per-clinic concurrency checks, retry rules (`no_answer` +2h/+1d max 3, `busy` +30m, `callback` exact time), and auto-DND on `"call mat karo"`.
+- Replaced worker placeholder (`backend/app/workers/main.py`) with active queue & stale-call watchdog loop.
+- Added `/api/clinic/campaigns` (create, start, pause, stop, live counters), `/api/clinic/dnd`, `/api/clinic/call-jobs`, and `CampaignsWorkspace.tsx`.
+- Verified backend `pytest` (33 passed, 1 legacy skip), Ruff (`All checks passed!`), frontend Vitest (14 passed), and Vite production build.
+
+## Previous module: M8 Post-call intelligence & Milestone A Demo
+Status: Complete and verified on `feat/m8-post-call-intelligence` (`635c0fc`)
 
 ### M8 implemented
 - Added M8 post-call fields on `calls` (`summary_enc`, `extracted`, `score_reason`, `post_processed_at`) and `callbacks` table (`0007_m8_post_call.py`).
