@@ -1,7 +1,18 @@
 # Project Progress
 
-## Current module: M6 Voice core port & M7 Healthcare AI brain
-Status: M6 + M7 complete and verified on branch `feat/m6-m7-voice-ai`; private GitHub push and M8+ remain pending
+## Current module: M8 Post-call intelligence & Milestone A Demo
+Status: M8 complete and verified on branch `feat/m8-post-call-intelligence`; Milestone A complete; private GitHub push and M9+ remain pending
+
+### M8 implemented
+- Added M8 post-call fields on `calls` (`summary_enc`, `extracted`, `score_reason`, `post_processed_at`) and `callbacks` table (`0007_m8_post_call.py`).
+- Built `backend/app/services/post_call.py` (`analyze_transcript`, `process_call_end`): generates 3-line Hinglish summary (encrypted at rest), structured extracted fields, outcome, and lead score (`hot`/`warm`/`cold`), updates `Lead` stage/score/`LeadEvent`, and creates `Callback` tasks when requested.
+- Added filtered `GET /api/clinic/calls`, `GET /api/clinic/calls/{id}`, `POST /api/clinic/calls/{id}/analyze`, `GET /api/clinic/dashboard`, `GET /api/clinic/callbacks`, `PATCH /api/clinic/callbacks/{id}`, and real `calls` on patient profile.
+- Built `frontend/src/CallsWorkspace.tsx` (filters + call detail with summary, extracted JSON, transcript, tool logs) and real Dashboard cards (`Calls today`, `Connected %`, `Booked by AI`, `Hot leads`) in `App.tsx`.
+- Added Milestone A demo script in `docs/DEMO.md`.
+- Verified backend `pytest` (31 passed, 1 legacy skip), Ruff (`All checks passed!`), frontend Vitest (13 passed), and Vite production build.
+
+## Previous module: M6 Voice core port & M7 Healthcare AI brain
+Status: Complete and verified on `feat/m6-m7-voice-ai` (`c30d2db`)
 
 ### M6 + M7 implemented
 - Documented LLM / JEV (Clef) / CDM (ScaleDown) / Clairic role separation and safety rules in `docs/AI_CALLING_MODELS.md`.

@@ -30,6 +30,7 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   const fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "staff@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role }));
     if (url.endsWith("/api/clinic/users")) return Promise.resolve(response({ items: [{ id: "u2", email: "doctor@example.com", role: "doctor" }] }));
+    if (url.endsWith("/api/clinic/dashboard")) return Promise.resolve(response({ calls_today: 0, connected_pct: 0, appointments_booked_by_ai: 0, hot_leads: 0 }));
     throw new Error(`unexpected request: ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -38,8 +39,7 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   for (const label of ["Dashboard", "Leads", "Patients", "Appointments", "Calls", "Settings"]) {
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   }
-  expect(screen.getByRole("button", { name: "Calls" })).toBeDisabled();
-  for (const label of ["Leads", "Patients", "Appointments"]) {
+  for (const label of ["Leads", "Patients", "Appointments", "Calls"]) {
     expect(screen.getByRole("button", { name: label })).toBeEnabled();
   }
   if (role !== "clinic_admin") expect(screen.getByRole("button", { name: "Settings" })).toBeDisabled();
@@ -61,7 +61,7 @@ test("restores the initial session from refresh using the CSRF token", async () 
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Care Clinic" })).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith("/api/auth/refresh", expect.objectContaining({ method: "POST", credentials: "include", headers: expect.objectContaining({ "X-CSRF-Token": "refresh-token" }) }));
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
   document.cookie = "doccrm_csrf=; Max-Age=0";
 });
 
@@ -159,4 +159,20 @@ test("receptionist can trigger Call this lead from lead drawer", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Details" }));
   fireEvent.click(await screen.findByRole("button", { name: "Call this lead" }));
   expect(fetchMock).toHaveBeenCalledWith("/api/clinic/leads/l1/call", expect.objectContaining({ method: "POST" }));
+});
+
+test("receptionist can open Calls workspace and inspect summary", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.endsWith("/api/clinic/dashboard")) return Promise.resolve(response({ calls_today: 1, connected_pct: 100, appointments_booked_by_ai: 1, hot_leads: 1 }));
+    if (url.endsWith("/api/clinic/calls")) return Promise.resolve(response({ items: [{ id: "call-1", direction: "outbound", call_type: "new_lead", status: "completed", duration_sec: 45, recording_key: "c1/2026/12/call-1.wav", outcome: "booked", emergency_flagged: false, created_at: "2026-12-15T06:00:00Z" }] }));
+    if (url.endsWith("/api/clinic/calls/call-1")) return Promise.resolve(response({ id: "call-1", direction: "outbound", call_type: "new_lead", status: "completed", duration_sec: 45, recording_key: "c1/2026/12/call-1.wav", outcome: "booked", emergency_flagged: false, created_at: "2026-12-15T06:00:00Z", summary: "Call outcome: booked (hot lead).", extracted: { problem: "tooth pain" }, score_reason: "Booked", transcript: [{ speaker: "patient", text: "Kal slot book kar do" }], tool_logs: [{ tool: "book_appointment", ms: 12 }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Calls" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+  expect(await screen.findByText(/Call outcome: booked/)).toBeInTheDocument();
+  expect(screen.getByText("Kal slot book kar do")).toBeInTheDocument();
 });

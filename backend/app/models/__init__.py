@@ -19,7 +19,7 @@ from app.models.crm import (
     Tag,
 )
 from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, User
-from app.models.voice_calls import Call, PhoneNumber
+from app.models.voice_calls import Call, Callback, PhoneNumber
 
 __all__ = [
     "FAQ",
@@ -28,6 +28,7 @@ __all__ = [
     "AuditLog",
     "Branch",
     "Call",
+    "Callback",
     "Clinic",
     "ClinicSettings",
     "ColumnMapping",

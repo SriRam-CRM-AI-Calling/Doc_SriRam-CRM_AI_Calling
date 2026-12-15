@@ -1,9 +1,9 @@
-from datetime import UTC, datetime
-from typing import Annotated
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.prompt_builder import build as build_ai_prompt
@@ -12,8 +12,11 @@ from app.core.auth import require_csrf
 from app.core.crypto import normalize_indian_phone
 from app.core.database import SessionFactory, get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
+from app.models.appointments import Appointment
 from app.models.crm import Lead, LeadEvent, Patient
-from app.models.voice_calls import Call
+from app.models.voice_calls import Call, Callback
+from app.services.appointments import IST
+from app.services.post_call import decrypt_summary, process_call_end
 from app.services.voice_calls import (
     AdmissionError,
     VoicePipelineSession,
@@ -61,6 +64,12 @@ def _call_json(call: Call, include_details: bool = False) -> dict:
     if include_details:
         payload["transcript"] = load_call_transcript(call)
         payload["tool_logs"] = call.tool_logs
+        payload["summary"] = decrypt_summary(call)
+        payload["extracted"] = call.extracted
+        payload["score_reason"] = call.score_reason
+        payload["post_processed_at"] = (
+            call.post_processed_at.isoformat() if call.post_processed_at else None
+        )
     return payload
 
 
@@ -137,13 +146,30 @@ async def call_lead(lead_id: str, identity: CurrentIdentity, db: Db) -> dict:
 
 
 @router.get("/clinic/calls")
-async def list_calls(identity: CurrentIdentity, db: Db) -> dict:
+async def list_calls(
+    identity: CurrentIdentity,
+    db: Db,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    outcome: Annotated[str | None, Query()] = None,
+    score: Annotated[str | None, Query()] = None,
+    campaign: Annotated[str | None, Query()] = None,
+) -> dict:
     clinic = require_clinic(identity)
-    rows = (
-        await db.execute(
-            select(Call).where(Call.clinic_id == clinic.id).order_by(Call.created_at.desc()).limit(100)
+    stmt = select(Call).outerjoin(Lead, Call.lead_id == Lead.id).where(Call.clinic_id == clinic.id)
+    if date_from:
+        stmt = stmt.where(Call.created_at >= datetime.combine(date_from, time.min, tzinfo=IST))
+    if date_to:
+        stmt = stmt.where(
+            Call.created_at <= datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=IST)
         )
-    ).scalars()
+    if outcome:
+        stmt = stmt.where(Call.outcome == outcome)
+    if score:
+        stmt = stmt.where(Lead.score == score)
+    if campaign:
+        stmt = stmt.where(Lead.campaign == campaign)
+    rows = (await db.execute(stmt.order_by(Call.created_at.desc()).limit(100))).scalars()
     return {"items": [_call_json(c) for c in rows]}
 
 
@@ -156,6 +182,109 @@ async def get_call(call_id: str, identity: CurrentIdentity, db: Db) -> dict:
     if call is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Call not found")
     return _call_json(call, include_details=True)
+
+
+@router.post("/clinic/calls/{call_id}/analyze", dependencies=[Depends(require_csrf)])
+async def analyze_call_endpoint(call_id: str, identity: CurrentIdentity, db: Db) -> dict:
+    require_role(identity, *CALL_INITIATORS)
+    clinic = require_clinic(identity)
+    call = (
+        await db.execute(select(Call).where(Call.id == call_id, Call.clinic_id == clinic.id))
+    ).scalar_one_or_none()
+    if call is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Call not found")
+    await process_call_end(db, call_id=call.id)
+    await db.commit()
+    await db.refresh(call)
+    return _call_json(call, include_details=True)
+
+
+@router.get("/clinic/dashboard")
+async def clinic_dashboard(identity: CurrentIdentity, db: Db) -> dict:
+    clinic = require_clinic(identity)
+    today_start = datetime.combine(datetime.now(IST).date(), time.min, tzinfo=IST).astimezone(UTC)
+    calls_today = await db.scalar(
+        select(func.count())
+        .select_from(Call)
+        .where(Call.clinic_id == clinic.id, Call.created_at >= today_start)
+    )
+    connected_today = await db.scalar(
+        select(func.count())
+        .select_from(Call)
+        .where(
+            Call.clinic_id == clinic.id,
+            Call.created_at >= today_start,
+            Call.status.in_(("in_progress", "completed")),
+            Call.outcome != "no_answer",
+        )
+    )
+    booked_by_ai = await db.scalar(
+        select(func.count())
+        .select_from(Appointment)
+        .where(Appointment.clinic_id == clinic.id, Appointment.source == "ai_call")
+    )
+    hot_leads = await db.scalar(
+        select(func.count())
+        .select_from(Lead)
+        .where(Lead.clinic_id == clinic.id, Lead.score == "hot")
+    )
+    total_today = int(calls_today or 0)
+    connected_pct = round((int(connected_today or 0) / total_today) * 100) if total_today else 0
+    return {
+        "calls_today": total_today,
+        "connected_pct": connected_pct,
+        "appointments_booked_by_ai": int(booked_by_ai or 0),
+        "hot_leads": int(hot_leads or 0),
+    }
+
+
+@router.get("/clinic/callbacks")
+async def list_callbacks(identity: CurrentIdentity, db: Db) -> dict:
+    clinic = require_clinic(identity)
+    rows = (
+        await db.execute(
+            select(Callback)
+            .where(Callback.clinic_id == clinic.id)
+            .order_by(Callback.due_at)
+            .limit(100)
+        )
+    ).scalars()
+    return {
+        "items": [
+            {
+                "id": cb.id,
+                "call_id": cb.call_id,
+                "lead_id": cb.lead_id,
+                "patient_id": cb.patient_id,
+                "due_at": cb.due_at.isoformat(),
+                "reason": cb.reason,
+                "status": cb.status,
+            }
+            for cb in rows
+        ]
+    }
+
+
+class CallbackUpdateBody(BaseModel):
+    status: Literal["pending", "completed", "cancelled"]
+
+
+@router.patch("/clinic/callbacks/{callback_id}", dependencies=[Depends(require_csrf)])
+async def update_callback(
+    callback_id: str, body: CallbackUpdateBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, *CALL_INITIATORS)
+    clinic = require_clinic(identity)
+    cb = (
+        await db.execute(
+            select(Callback).where(Callback.id == callback_id, Callback.clinic_id == clinic.id)
+        )
+    ).scalar_one_or_none()
+    if cb is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Callback not found")
+    cb.status = body.status
+    await db.commit()
+    return {"id": cb.id, "status": cb.status}
 
 
 @router.post("/voicelink/webhook")

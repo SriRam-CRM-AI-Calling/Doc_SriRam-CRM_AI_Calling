@@ -14,6 +14,7 @@ from app.core.database import get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
 from app.models.appointments import Appointment
 from app.models.crm import ColumnMapping, ImportJob, Lead, LeadEvent, Note, Patient, Tag
+from app.models.voice_calls import Call
 from app.services.clinic_import import parse_tabular_with_headers
 from app.services.crm import serialize_lead, serialize_patient, upsert_patient_and_lead
 
@@ -338,6 +339,13 @@ async def get_patient_profile(patient_id: str, identity: CurrentIdentity, db: Db
             .order_by(Appointment.slot_start.desc())
         )
     ).scalars()
+    calls = (
+        await db.execute(
+            select(Call)
+            .where(Call.patient_id == patient.id, Call.clinic_id == clinic.id)
+            .order_by(Call.created_at.desc())
+        )
+    ).scalars()
     return {
         "patient": serialize_patient(patient),
         "leads": [serialize_lead(lead, patient) for lead in leads],
@@ -359,7 +367,17 @@ async def get_patient_profile(patient_id: str, identity: CurrentIdentity, db: Db
             }
             for a in appts
         ],
-        "calls": [],
+        "calls": [
+            {
+                "id": c.id,
+                "direction": c.direction,
+                "status": c.status,
+                "outcome": c.outcome,
+                "duration_sec": c.duration_sec,
+                "created_at": c.created_at.isoformat(),
+            }
+            for c in calls
+        ],
     }
 
 

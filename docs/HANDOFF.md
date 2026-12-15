@@ -1,18 +1,18 @@
 # Handoff
 
 ## Current state
-M6 (Voice core port) and M7 (Healthcare AI brain: prompt builder, 12 tools, guardrails) are complete and verified on branch `feat/m6-m7-voice-ai` in DOC_CRM_AI_Calling. LLM/JEV/CDM/Clairic architecture and safety rules are documented in `docs/AI_CALLING_MODELS.md`. Do not edit or push the old AI Calling source repository.
+M8 (Post-call intelligence & Milestone A Demo) is complete and verified on branch `feat/m8-post-call-intelligence` in DOC_CRM_AI_Calling. Milestone A (Excel leads -> AI call -> slot booked -> summary in CRM) is documented in `docs/DEMO.md`. Do not edit or push the old AI Calling source repository.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/AI_CALLING_MODELS.md`, `docs/PROGRESS.md`, and `docs/tasks/T-007.md`. Start M8 (Post-call intelligence: summary, extracted fields, lead score, call detail UI) on a new module branch when requested. Do not edit existing migrations (`0001`–`0006`).
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, `docs/DEMO.md`, and `docs/tasks/T-008.md`. Start M9 (Calling queue & compliance: `call_jobs`, `FOR UPDATE SKIP LOCKED`, calling window, DND, retries) on a new module branch when requested. Do not edit existing migrations (`0001`–`0007`).
 
 ## Next step
-Start M8 (Post-call intelligence + `docs/DEMO.md`) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
+Start M9 (Calling queue & compliance) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
 
 ## Verified so far
-- Backend: `30 passed, 1 skipped` (including ported `test_voicelink_bridge.py` and 30 scripted Hinglish turns in `test_voice_and_ai.py`) + Ruff (`All checks passed!`).
-- Frontend: Vitest `12 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0006_m6_voice_calls` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Backend: `31 passed, 1 skipped` (including `test_post_call.py`) + Ruff (`All checks passed!`).
+- Frontend: Vitest `13 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `0007_m8_post_call` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
 - Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
 
 ## Code map

@@ -1,5 +1,9 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M8 Post-call intelligence
+- Added Fernet-encrypted `calls.summary_enc`, structured `calls.extracted`, `calls.score_reason`, and clinic-scoped `callbacks` table (`0007_m8_post_call.py`).
+- Enforced `clinic_id` scoping on call analysis, dashboard aggregates, callbacks, and filtered call queries (cross-clinic access returns 404).
+
 ## 2026-12-15 — M6 Voice core port & M7 Healthcare AI brain
 - Added `phone_numbers` and `calls` tables; `calls.transcript_enc` is Fernet-encrypted at rest and all clinic call/lead routes filter by `clinic_id` (cross-clinic access returns 404).
 - Enforced HMAC `hook_key` verification on `/api/voicelink/webhook` and `/api/voicelink/stream`, per-clinic concurrency caps, and `opted_out`/`dnd` blocking (`409`) before dialing leads.
