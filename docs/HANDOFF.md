@@ -1,19 +1,20 @@
 # Handoff
 
 ## Current state
-M4 appointments and calendar work is complete and verified on branch `feat/m4-appointments` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository. M4 adds the `appointments` schema with active-slot uniqueness, pure slot/booking/reschedule/cancel/visited/no-show/walk-in services (ready for M7 AI tools), clinic-scoped APIs, and the day/week calendar + walk-in UI.
+M5 AWS staging deploy configuration, CI/CD workflow, S3 backup script, and manual AWS/DNS setup guide (`docs/STAGING_DEPLOY.md`) are complete on branch `feat/m5-aws-staging-deploy` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-005.md`. Next is M5 (AWS staging deploy / instructions) or M6+ (VoiceLink/Vertex calling engine), depending on user priority. Do not edit existing migrations (`0001`–`0005`).
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/STAGING_DEPLOY.md`. Owner provisions AWS EC2/S3/IAM/DNS and GitHub Secrets per `docs/STAGING_DEPLOY.md`, or proceed to M6 (VoiceLink/Vertex calling core) on a new module branch when requested.
 
 ## Next step
-Confirm whether to proceed with M5 (AWS staging deploy setup) or M6/M7 (VoiceLink/Vertex calling & AI tools — note JEV/CDM clarification needed in `Open items`). Connect GitHub to create/push the requested private repository; no remote is configured yet.
+1. Owner: Follow `docs/STAGING_DEPLOY.md` to create private GitHub repo, AWS S3/IAM, EC2 `t3.medium` (`ap-south-1`), DNS A record (`clinicapp-qa.bsgdigitalmedia.com`), and GitHub Secrets.
+2. Next module: M6 (Voice core port) / M7 (AI tools & call orchestration — clarify `JEV` and `CDM` before M6/M7 design).
 
 ## Verified so far
-- Backend: `22 passed, 1 skipped` (legacy voice test skipped until M6); Ruff passed (`All checks passed!`).
-- Frontend: Vitest `11 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0005_m4_appointments` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
-- Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
+- Prod Compose config (`docker compose --env-file infra/.env.prod.example -f infra/docker-compose.prod.yml config --quiet`): passed (exit 0).
+- IAM policy JSON (`infra/iam/s3-backup-policy.json`): valid JSON.
+- Backend: `22 passed, 1 skipped`; Ruff passed (`All checks passed!`).
+- Frontend: Vitest `11 passed`; `tsc -b && vite build` passed.
 
 ## Code map
 - Backend models/migrations: `backend/app/models/identity.py`, `backend/alembic/versions/0001_m1_identity.py`, `0002_m1_timestamps.py`.

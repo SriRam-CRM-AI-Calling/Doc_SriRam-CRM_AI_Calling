@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M4 Appointments and calendar
-Status: M4 complete and verified on branch `feat/m4-appointments`; private GitHub push and M5/M6+ remain pending
+## Current module: M5 AWS staging deploy
+Status: M5 deployment code, CI/CD, and setup instructions complete and verified on branch `feat/m5-aws-staging-deploy`; manual AWS/DNS provisioning by owner and M6/M7 remain pending
+
+### M5 implemented
+- Added `infra/docker-compose.prod.yml`, `infra/Dockerfile.caddy`, `infra/Caddyfile` (HTTPS, `/api/*` WebSocket-capable reverse proxy, static frontend, header redaction in JSON logs), and `infra/.env.prod.example`.
+- Added nightly `pg_dump` to private S3 script (`infra/scripts/backup_pg_to_s3.sh`) with 14-day retention and least-privilege IAM policy (`infra/iam/s3-backup-policy.json`).
+- Added `.github/workflows/deploy-staging.yml` (on push to `main`: Ruff, pytest, Vitest, Vite build, then SSH deploy + `alembic upgrade head`).
+- Added step-by-step manual AWS/DNS/EC2/S3/seed instructions in `docs/STAGING_DEPLOY.md`.
+- Verified `docker compose --env-file infra/.env.prod.example -f infra/docker-compose.prod.yml config --quiet`, IAM JSON syntax, Ruff, pytest, Vitest, and Vite build.
+
+## Previous module: M4 Appointments and calendar
+Status: Complete and verified on `feat/m4-appointments` (`8ecb41d`)
 
 ### M4 implemented
 - Added `appointments` table and migration `0005_m4_appointments.py` with partial unique index `uq_active_doctor_slot` preventing double-booking on active slots while allowing rebooking after cancellation.

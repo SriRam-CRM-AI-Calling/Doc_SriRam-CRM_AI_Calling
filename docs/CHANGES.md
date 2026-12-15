@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M5 AWS staging deploy
+- Added `infra/docker-compose.prod.yml` and `infra/Caddyfile` with automatic HTTPS, security headers (`HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), internal-only `postgres`/`api`/`worker` network, and log redaction for `Cookie`, `Set-Cookie`, `Authorization`, and `X-CSRF-Token`.
+- Added `infra/iam/s3-backup-policy.json` scoped strictly to the private S3 bucket and `infra/scripts/backup_pg_to_s3.sh` using SSE-S3 (`AES256`) and 14-day retention.
+- No real AWS credentials, `.env` files, or secrets are committed (`infra/.env.prod.example` contains placeholders only).
+
 ## 2026-12-14 — M4 Appointments and calendar
 - Added `appointments` table with `clinic_id` filtering, doctor row locking (`FOR UPDATE`), and partial unique index `uq_active_doctor_slot` preventing double-booking of active slots.
 - Enforced `clinic_admin`/`receptionist` + CSRF checks on appointment booking, rescheduling, cancellation, visited/no-show, and walk-in mutations; `doctor` has read-only access and cross-clinic requests return 404.
