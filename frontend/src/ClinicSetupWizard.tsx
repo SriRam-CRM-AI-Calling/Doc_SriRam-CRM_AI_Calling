@@ -22,6 +22,7 @@ type ClinicSettingsPayload = {
   review_link: string;
   map_link: string;
   whatsapp_enabled: boolean;
+  inbound_mode?: "always_ai" | "after_hours_only" | "when_staff_busy";
 };
 
 const STEPS = [
@@ -63,6 +64,7 @@ export function ClinicSetupWizard() {
     review_link: "",
     map_link: "",
     whatsapp_enabled: true,
+    inbound_mode: "always_ai",
   });
 
   const [branchName, setBranchName] = useState("");
@@ -281,6 +283,7 @@ export function ClinicSetupWizard() {
             <label>Calling window end<input required value={settings.calling_window_end} onChange={(e) => setSettings({ ...settings, calling_window_end: e.target.value })} /></label>
             <label>Emergency number<input required value={settings.emergency_number} onChange={(e) => setSettings({ ...settings, emergency_number: e.target.value })} /></label>
             <label>Transfer number<input value={settings.transfer_number} onChange={(e) => setSettings({ ...settings, transfer_number: e.target.value })} /></label>
+            <label>Inbound AI mode<select value={settings.inbound_mode ?? "always_ai"} onChange={(e) => setSettings({ ...settings, inbound_mode: e.target.value as "always_ai" | "after_hours_only" | "when_staff_busy" })}><option value="always_ai">Always AI</option><option value="after_hours_only">After hours only</option><option value="when_staff_busy">When staff busy</option></select></label>
             <button className="button-primary" disabled={busy}>Save AI settings</button>
           </form>
           <div className="inline-form">

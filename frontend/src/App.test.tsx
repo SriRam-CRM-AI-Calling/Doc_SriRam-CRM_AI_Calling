@@ -114,6 +114,7 @@ test("clinic_admin can open onboarding wizard and preview merged AI prompt", asy
   fireEvent.click(await screen.findByRole("button", { name: "Clinic setup wizard" }));
   expect(await screen.findByRole("heading", { name: "Clinic setup" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "5. AI agent" }));
+  expect(screen.getByLabelText("Inbound AI mode")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
   expect(await screen.findByText("MERGED_LAYER_1_2_3")).toBeInTheDocument();
 });

@@ -29,6 +29,16 @@ def verify_hook_signature(call_id: str, provided: str | None) -> bool:
     return hmac.compare_digest(hook_signature(call_id), provided)
 
 
+def inbound_hook_signature(did: str) -> str:
+    return hmac.new(signing_key().encode(), f"voicelink-inbound:{did}".encode(), hashlib.sha256).hexdigest()
+
+
+def verify_inbound_hook_signature(did: str, provided: str | None) -> bool:
+    if not provided:
+        return False
+    return hmac.compare_digest(inbound_hook_signature(did), provided)
+
+
 def recording_s3_key(clinic_id: str, call_id: str, now: datetime | None = None) -> str:
     dt = now or datetime.now(UTC)
     return f"{clinic_id}/{dt.year:04d}/{dt.month:02d}/{call_id}.wav"

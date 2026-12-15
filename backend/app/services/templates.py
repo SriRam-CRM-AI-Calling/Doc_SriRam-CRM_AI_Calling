@@ -33,6 +33,7 @@ def default_clinic_settings() -> dict:
         "review_link": "",
         "map_link": "",
         "whatsapp_enabled": True,
+        "inbound_mode": "always_ai",
     }
 
 

@@ -1,5 +1,14 @@
 # Project Progress
 
+## Current module: M12 Inbound AI receptionist
+Status: M12 complete and locally verified on branch `feat/m12-inbound-receptionist`; M13+ remain pending
+
+### M12 implemented
+- Added `inbound_mode` (`always_ai` | `after_hours_only` | `when_staff_busy`) to `default_clinic_settings`, `SettingsBody` (`backend/app/api/clinic_setup.py`), and Step 5 (`5. AI agent`) of `frontend/src/ClinicSetupWizard.tsx`.
+- Built `backend/app/services/inbound.py` & `POST /api/voicelink/inbound` (`backend/app/api/voice.py`): DID-to-clinic lookup, normalized `+91` phone lookup (`Patient` + upcoming active `Appointment` context injected into inbound prompt) or auto-created `Patient` + `Lead` (`source="inbound_call"`, `consent_source="called_us"`).
+- Added HMAC `inbound_hook_signature` verification on `POST /api/voicelink/inbound` and automatic 5-minute `callback` `CallJob` + `Callback` scheduling for missed/dropped inbound calls (both direct `missed=True` and `no_answer`/`busy`/`failed`/`cancelled` webhook statuses).
+- Verified Ruff (`0 remaining`), backend `pytest` (`43 passed, 1 skipped` including `test_inbound.py`), frontend Vitest (`15 passed`), `tsc -b && vite build`, `alembic check` (`0011_m11_template_name (head)`), and Compose smoke (`/api/health` 200, frontend 200).
+
 ## Current module: M11 WhatsApp follow-ups
 Status: M11 complete and locally verified on branch `feat/m11-whatsapp`; live Meta send/callback awaits clinic credentials & approved templates; M12+ remain pending
 

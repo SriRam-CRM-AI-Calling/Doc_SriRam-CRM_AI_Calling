@@ -43,6 +43,7 @@ class SettingsBody(BaseModel):
     review_link: str = Field(default="", max_length=300)
     map_link: str = Field(default="", max_length=300)
     whatsapp_enabled: bool = True
+    inbound_mode: Literal["always_ai", "after_hours_only", "when_staff_busy"] = "always_ai"
 
     @field_validator("calling_window_start", "calling_window_end")
     @classmethod

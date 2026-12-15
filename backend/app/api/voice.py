@@ -16,6 +16,7 @@ from app.models.appointments import Appointment
 from app.models.crm import Lead, LeadEvent, Patient
 from app.models.voice_calls import Call, Callback
 from app.services.appointments import IST
+from app.services.inbound import handle_inbound_call, schedule_missed_inbound_callback
 from app.services.post_call import decrypt_summary, process_call_end
 from app.services.voice_calls import (
     AdmissionError,
@@ -26,6 +27,7 @@ from app.services.voice_calls import (
     hook_signature,
     load_call_transcript,
     verify_hook_signature,
+    verify_inbound_hook_signature,
 )
 from app.voice.media_bridge import CallMediaBridge
 
@@ -43,6 +45,14 @@ class WebhookBody(BaseModel):
     status: str = Field(min_length=2, max_length=32)
     duration_sec: int = Field(default=0, ge=0)
     call_sid: str | None = Field(default=None, max_length=128)
+
+
+class InboundCallBody(BaseModel):
+    did: str = Field(min_length=8, max_length=32)
+    caller_phone: str = Field(min_length=10, max_length=24)
+    call_sid: str | None = Field(default=None, max_length=128)
+    staff_busy: bool = False
+    missed: bool = False
 
 
 def _call_json(call: Call, include_details: bool = False) -> dict:
@@ -287,6 +297,31 @@ async def update_callback(
     return {"id": cb.id, "status": cb.status}
 
 
+@router.post("/voicelink/inbound")
+async def voicelink_inbound(
+    body: InboundCallBody,
+    db: Db,
+    hook_key: Annotated[str, Query(min_length=16)],
+) -> dict:
+    if not verify_inbound_hook_signature(body.did, hook_key):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid inbound signature")
+    try:
+        res = await handle_inbound_call(
+            db,
+            did=body.did,
+            caller_phone=body.caller_phone,
+            voicelink_call_sid=body.call_sid,
+            staff_busy=body.staff_busy,
+            missed=body.missed,
+        )
+    except AdmissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await db.commit()
+    return res
+
+
 @router.post("/voicelink/webhook")
 async def voicelink_webhook(
     body: WebhookBody,
@@ -304,6 +339,19 @@ async def voicelink_webhook(
     )
     if call is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Call not found")
+    if (
+        call.direction == "inbound"
+        and call.status in ("no_answer", "busy", "failed", "cancelled")
+        and call.lead_id
+        and call.patient_id
+    ):
+        await schedule_missed_inbound_callback(
+            db,
+            clinic_id=call.clinic_id,
+            lead_id=call.lead_id,
+            patient_id=call.patient_id,
+            call_id=call.id,
+        )
     await db.commit()
     return {"ok": True, "call_id": call.id, "status": call.status}
 

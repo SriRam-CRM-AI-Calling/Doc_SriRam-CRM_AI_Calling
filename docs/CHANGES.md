@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M12 Inbound AI receptionist
+- Enforced HMAC `hook_key` (`inbound_hook_signature(did)`) verification on `POST /api/voicelink/inbound`; invalid signatures are rejected with `403 Forbidden`.
+- Scoped caller lookup (`phone_lookup_hash(clinic_id, e164)`) and upcoming appointment queries strictly by the DID's authenticated `clinic_id`.
+- Auto-created callers record `source="inbound_call"` and `consent_source="called_us"` before scheduling any 5-minute missed-call callback.
+
 ## 2026-12-15 — M10 Lead ingestion
 - Added `integrations` and `webhook_endpoints` (`0009_m10_lead_ingestion.py`). Meta page tokens and Google keys are Fernet-encrypted at rest (`token_enc`) and webhook secrets are SHA-256 hashed (`secret_hash`); no API returns secrets or tokens, even masked.
 - Enforced header/token verification on all public ingestion hooks (`X-Webhook-Secret`, `hub.verify_token`, `google_key`) and `clinic_admin` + CSRF on integration configuration routes.
