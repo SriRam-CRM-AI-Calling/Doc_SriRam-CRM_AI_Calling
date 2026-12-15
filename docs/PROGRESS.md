@@ -1,7 +1,7 @@
 # Project Progress
 
-## Current module: M10 Lead ingestion & source report
-Status: M10 complete and verified on branch `feat/m10-lead-ingestion`; private GitHub push and M11+ remain pending
+## Current module: M11 WhatsApp follow-ups
+Status: M11 complete and locally verified on branch `feat/m11-whatsapp`; live Meta send/callback awaits clinic credentials & approved templates; M12+ remain pending
 
 ### M10 implemented
 - Added `integrations` and `webhook_endpoints` tables (`0009_m10_lead_ingestion.py`) with encrypted provider tokens (`token_enc`) and hashed secrets (`secret_hash`, `verify_token_hash`).
@@ -117,3 +117,13 @@ Status: Complete and verified on `codex/m1-tenancy-auth` (`46fd581`)
 - M2: clinic setup and templates.
 - M5: AWS QA environment before any live VoiceLink calls.
 - M6/M7: replace legacy persistence and Vobiz-specific assumptions with VoiceLink/Vertex interfaces. Clarify JEV and CDM before designing the call orchestration.
+
+
+## M11 handoff state (15 December 2026)
+- Added official Cloud API transport, encrypted clinic sender configuration, six template mappings, idempotent message log, signed status webhook, clinic admin setup screen, appointment confirmation queue, worker dispatch and actual AI tool dispatch.
+- Lead timeline records queued, sent, delivered, read and failed states. The v2 master prompt avoids claiming a WhatsApp send after a failed tool result.
+- Backend 40 passed, 1 skipped; focused Ruff passed with Windows mount executable-bit and baseline import-order warnings excluded. Frontend 15 passed and production build passed. PostgreSQL migrations 0010/0011 applied and Alembic check reported no drift.
+- No live Meta send, approved template account check or production sign-off. See `docs/tasks/T-011.md`.
+
+- The owner requested handoff before final regression. A previous backend run passed 40 tests, but the latest consent/tenant/worker edits are unverified. See docs/HANDOFF.md.
+

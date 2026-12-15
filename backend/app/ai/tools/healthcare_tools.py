@@ -184,10 +184,45 @@ class HealthcareToolExecutor:
         return {"found": True, "scheduled_for": when, "reason": reason}
 
     async def _tool_send_whatsapp(self, message_type: str) -> dict:
-        if self.lead_id:
-            self.db.add(LeadEvent(clinic_id=self.clinic_id, lead_id=self.lead_id, event_type="whatsapp_queued", detail=message_type))
-        return {"found": True, "queued": True, "message_type": message_type}
+        if not self.call_id or not self.patient_id:
+            return {"found": False, "sent": False, "reason": "no_verified_call_context"}
+        from app.services.whatsapp import TYPES, dispatch_one, enqueue_template
+        from sqlalchemy.ext.asyncio import async_sessionmaker
 
+        if message_type not in TYPES:
+            return {"found": False, "sent": False, "reason": "invalid_message_type"}
+        from app.models.whatsapp import WhatsAppConfig
+        configured = (await self.db.execute(select(WhatsAppConfig.id).where(
+            WhatsAppConfig.clinic_id == self.clinic_id, WhatsAppConfig.active.is_(True)
+        ))).scalar_one_or_none()
+        if configured is None:
+            return {"found": False, "sent": False, "reason": "whatsapp_unavailable"}
+        sessions = async_sessionmaker(self.db.bind, expire_on_commit=False)
+        async with sessions() as session:
+            appointment_id = None
+            if message_type == "appointment_confirmation":
+                from app.models.appointments import Appointment
+
+                appointment_id = (await session.execute(
+                    select(Appointment.id).where(
+                        Appointment.clinic_id == self.clinic_id,
+                        Appointment.patient_id == self.patient_id,
+                        Appointment.lead_id == self.lead_id,
+                        Appointment.status.in_(("booked", "confirmed", "rescheduled")),
+                    ).order_by(Appointment.created_at.desc()).limit(1)
+                )).scalar_one_or_none()
+                if appointment_id is None:
+                    return {"found": False, "sent": False, "reason": "appointment_missing"}
+            row = await enqueue_template(
+                session, clinic_id=self.clinic_id, patient_id=self.patient_id,
+                lead_id=self.lead_id, message_type=message_type,
+                idempotency_key=f"ai:{self.call_id}:{message_type}", appointment_id=appointment_id,
+            )
+            if row is None:
+                return {"found": False, "sent": False, "reason": "whatsapp_unavailable"}
+            await session.commit()
+            result = await dispatch_one(session, row.id, clinic_id=self.clinic_id)
+            return {"found": result["sent"], **result}
     async def _tool_transfer_to_human(self, reason: str) -> dict:
         cfg = await self._settings()
         if self.lead_id:
@@ -225,3 +260,8 @@ class HealthcareToolExecutor:
                 call.status = "completed"
                 call.ended_at = datetime.now(UTC)
         return {"found": True, "ended": True, "outcome": outcome}
+
+
+
+
+

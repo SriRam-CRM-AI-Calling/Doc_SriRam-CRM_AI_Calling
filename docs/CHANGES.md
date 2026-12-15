@@ -55,3 +55,12 @@
 - Audit status: no security audit run. No compliance claim.
 - Review follow-up: corrected Postgres healthcheck shell variable expansion and root-relative pip requirements; strengthened the health test to fail if it requests a database session. No patient-data access surface was added.
 - Architecture follow-up: documented that local Compose is development-only and production must run on hosted services. Recorded Supabase Mumbai PostgreSQL as an unevaluated provider option with connection-pooling and data-residency checks. No runtime or security controls changed.
+
+## 2026-12-15 M11 WhatsApp adapter started
+Security impact: the initial transport keeps the token in memory, sends it only as a bearer header to the fixed Graph API host, validates sender and recipient identifiers, and requires a supplied open customer-service window for free text. It does not log token or response body. No live WhatsApp send occurred. Clinic-scoped encrypted storage, signed status webhook, idempotent message log and patient consent enforcement remain required before this adapter is wired into business flows.
+
+## 2026-12-15 M11 WhatsApp implementation assembled
+Implemented the Meta Cloud API transport, encrypted clinic sender setup, six clinic-scoped template mappings, durable message log, appointment confirmation outbox, worker dispatch, AI tool dispatch, signed delivery-status webhook and clinic admin UI. Lead timeline now records WhatsApp transitions. Added healthcare master prompt v2 for accurate send-failure wording. The existing Neev Baileys code was reviewed only for isolation and uncertain-send design. Automated evidence: backend 40 passed and 1 skipped; frontend 15 passed and build passed; PostgreSQL migration 0010/0011 and Alembic check passed. Real Meta credentials, template approval, live sends and callbacks remain unverified. See `docs/tasks/T-011.md` and `docs/SECURITY.md`.
+
+Final regression and module commit are pending after the owner's handoff request. No live send was made.
+

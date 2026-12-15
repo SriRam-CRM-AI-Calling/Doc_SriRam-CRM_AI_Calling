@@ -22,6 +22,7 @@ from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, Us
 from app.models.ingestion import Integration, WebhookEndpoint
 from app.models.queue import CallJob, Campaign, DndNumber
 from app.models.voice_calls import Call, Callback, PhoneNumber
+from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage, WhatsAppTemplate
 
 __all__ = [
     "FAQ",
@@ -53,4 +54,8 @@ __all__ = [
     "Tag",
     "User",
     "WebhookEndpoint",
+    "WhatsAppConfig",
+    "WhatsAppMessage",
+    "WhatsAppTemplate",
 ]
+

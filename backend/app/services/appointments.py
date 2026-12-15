@@ -262,6 +262,12 @@ async def book_appointment(
             actor_user_id=actor_user_id,
             detail="Appointment booked",
         )
+    from app.services.whatsapp import enqueue_template
+    await enqueue_template(
+        db, clinic_id=clinic_id, patient_id=patient.id,
+        lead_id=lead.id if lead else None, message_type="appointment_confirmation",
+        idempotency_key=f"appointment:{appt.id}:confirmation", appointment_id=appt.id,
+    )
     return appt
 
 
@@ -453,3 +459,4 @@ def serialize_appointment(appt: Appointment, patient: Patient | None = None, doc
         "source": appt.source,
         "created_at": appt.created_at.isoformat(),
     }
+

@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "./api";
+import { WhatsAppSettings } from "./WhatsAppSettings";
 
 type IntegrationItem = {
   id: string;
@@ -151,6 +152,8 @@ export function IntegrationsWorkspace() {
         <ul>{webhooks.map((w) => <li key={w.id}>{w.name} — <code>/api/hooks/{w.clinic_key}/lead</code></li>)}</ul>
       </div>
 
+      <WhatsAppSettings />
+
       <div className="card table-wrap">
         <h3>Source attribution report</h3>
         <table>
@@ -172,3 +175,4 @@ export function IntegrationsWorkspace() {
     </section>
   );
 }
+

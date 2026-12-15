@@ -5,7 +5,7 @@ from app.models.identity import Clinic
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-MASTER_PROMPT_PATH = Path(__file__).resolve().parent.parent / "ai" / "prompts" / "master.md"
+MASTER_PROMPT_PATH = Path(__file__).resolve().parent.parent / "ai" / "prompts" / "master_v2.md"
 CALL_TYPES = (
     "new_lead",
     "inbound",
@@ -263,3 +263,4 @@ async def build_agent_preview(db: AsyncSession, clinic: Clinic, call_type: str) 
         "settings_version": settings_row.version if settings_row else 0,
         "merged_prompt": merged,
     }
+

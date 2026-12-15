@@ -12,6 +12,7 @@ from app.api.ingestion import router as ingestion_router
 from app.api.owner import router as owner_router
 from app.api.queue import router as queue_router
 from app.api.voice import router as voice_router
+from app.api.whatsapp import router as whatsapp_router
 from app.core.auth import signing_key
 from app.core.config import settings
 from app.core.crypto import fernet_key
@@ -35,3 +36,5 @@ app.include_router(appointments_router, prefix="/api")
 app.include_router(voice_router, prefix="/api")
 app.include_router(queue_router, prefix="/api")
 app.include_router(ingestion_router, prefix="/api")
+app.include_router(whatsapp_router, prefix="/api")
+
