@@ -1,6 +1,14 @@
 # Project Progress
 
-## Current module: M16 Production go-live & security pass
+## Current branch: M5–M10 Review Remediation (`fix/m5-m10-review-remediation`)
+Status: All 15 confirmed static-review findings fixed and locally verified (`53 passed, 1 skipped`, `alembic check` clean)
+
+### Remediated (M5–M10 review)
+- **Security (#1–#4)**: Enforced `verify_inbound_hook_signature` on inbound WebSocket `/api/voicelink/stream` (`voice.py`); enforced raw-body `X-Hub-Signature-256` HMAC + 256 KB limit on `/api/hooks/meta/webhook` (`api/ingestion.py`); encrypted `calls.tool_logs_enc` and `calls.extracted_enc` (`0015_m16_security_remediation.py`, `healthcare_tools.py`, `post_call.py`); moved Meta Graph `page_token` to `Authorization: Bearer` header with `allow_redirects=False` (`services/ingestion.py`).
+- **Logic (#5–#9, #14)**: Wired `VoiceLinkClient.add_lead` into `process_queue_batch` (no longer marks jobs `completed` without dialing) and terminal webhook job completion (`queue_compliance.py`, `voice_calls.py`); bound `VoicePipelineSession` + `input_worker`/`output_worker` to `CallMediaBridge` in `voicelink_stream` and removed discarded session in `call_lead`; added `call_jobs.idempotency_key` + active-job reuse in `ingest_lead_and_enqueue`; added `post_processed_at` guard in `process_call_end`; added Pydantic v2 argument validation (`TOOL_ARG_SCHEMAS`) in `HealthcareToolExecutor`.
+- **Config, Performance & Deploy (#10–#13, #15)**: Synced `.env.example` & `config.py` (`JWT_SECRET`, `ENCRYPTION_KEY`, `VOICELINK_API_TOKEN`, `META_GRAPH_BASE_URL`, `validate_production_secrets`); rewrote `source_report` as SQL `GROUP BY` aggregate; paginated `list_campaigns` with batched counts; updated `.github/workflows/deploy-staging.yml` to run `alembic upgrade head` before rolling out API/worker containers.
+
+## Previous module: M16 Production go-live & security pass
 Status: M16 complete and locally verified on branch `feat/m16-production-security`; all blueprint modules M0–M16 implemented
 
 ### M16 implemented

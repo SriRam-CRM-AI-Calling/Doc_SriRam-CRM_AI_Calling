@@ -5,11 +5,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +64,13 @@ class CallJob(Base):
             "status IN ('pending','processing','completed','failed','cancelled','paused')",
             name="ck_call_jobs_status",
         ),
+        Index(
+            "uq_call_jobs_clinic_idem",
+            "clinic_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -77,6 +86,7 @@ class CallJob(Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     last_error: Mapped[str | None] = mapped_column(String(250))
     call_id: Mapped[str | None] = mapped_column(ForeignKey("calls.id"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(160))
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

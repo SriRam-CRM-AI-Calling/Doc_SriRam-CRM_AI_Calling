@@ -1,16 +1,16 @@
 # Handoff
 
 ## Current state
-M16 (Production go-live & security pass) is complete and locally verified on branch `feat/m16-production-security` in DOC_CRM_AI_Calling. All blueprint modules M0–M16 are implemented. Do not edit or push the old AI Calling source repository.
+All 15 confirmed M5–M10 review findings are remediated and locally verified on branch `fix/m5-m10-review-remediation` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository.
 
 ## How to resume
-Read `AGENTS.md`, `docs/RUNBOOK.md`, `docs/PROGRESS.md`, and `docs/tasks/T-016.md`. Merge verified module branches into `main`, provision production `.env.prod` + S3/VoiceLink/Sentry secrets on EC2 (`clinicapp.bsgdigitalmedia.com`), and tag `v1.0.0` to trigger `.github/workflows/deploy-prod.yml`.
+Read `AGENTS.md`, `docs/RUNBOOK.md`, and `docs/PROGRESS.md`. Merge `fix/m5-m10-review-remediation` into `main` when ready, provision `.env.prod` + S3/VoiceLink/Meta/Sentry secrets on staging/production, and run live VoiceLink & Meta smoke tests. Do not edit existing migrations (`0001`–`0015`).
 
 ## Next step
-Provision production EC2 (`clinicapp.bsgdigitalmedia.com`) per `docs/RUNBOOK.md` and run a live PostgreSQL backup/restore drill and 5-call staging load test before go-live.
+Test live VoiceLink outbound/inbound calls and Meta signed webhook delivery on staging with real credentials.
 
 ## Verified so far
-- Backend: `51 passed, 1 skipped` (including `test_security_m16.py`) + Ruff (`0 remaining`).
+- Backend: `53 passed, 1 skipped` (including `test_review_remediation.py`) + Ruff (`0 remaining`).
 - Frontend: Vitest `17 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0014_m15_tiers_public_api (head)` verified via `alembic current` and `alembic check` (`No new upgrade operations detected.`).
-- Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
+- Database/Alembic: `0015_m16_security_remediation (head)` migrated and verified via `alembic current` and `alembic check` (`No new upgrade operations detected.`).
+- Compose smoke: `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.

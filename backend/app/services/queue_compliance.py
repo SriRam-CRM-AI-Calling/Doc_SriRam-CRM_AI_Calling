@@ -286,5 +286,46 @@ async def process_queue_batch(
             elif outcome:
                 job.status = "completed"
         else:
-            job.status = "completed"
+            from app.models.voice_calls import PhoneNumber
+            from app.services.voice_calls import hook_signature
+            from app.voice.voicelink_client import voicelink_client
+
+            if not voicelink_client.configured():
+                call.status = "failed"
+                call.ended_at = now
+                job.status = "pending"
+                job.run_after = now + timedelta(minutes=5)
+                job.last_error = "voicelink_not_configured"
+                deferred += 1
+                dialed -= 1
+                continue
+
+            patient = await db.get(Patient, job.patient_id)
+            phone_num = await db.get(PhoneNumber, call.phone_number_id) if call.phone_number_id else None
+            customer_phone = decrypt_text(patient.phone_enc) if patient else ""
+            sig = hook_signature(call.id)
+            res = await voicelink_client.add_lead(
+                did_number=phone_num.did if phone_num else "",
+                customer_number=customer_phone,
+                websocket_url=f"/api/voicelink/stream?call_id={call.id}&hook_key={sig}",
+                webhook_url=f"/api/voicelink/webhook?hook_key={sig}",
+                custom_parameters={"call_id": call.id, "clinic_id": job.clinic_id},
+            )
+            if res.get("success"):
+                call.status = "ringing"
+                call.voicelink_call_sid = (res.get("data") or {}).get("outbound_queue_id")
+                job.status = "processing"
+            elif res.get("accepted_unknown"):
+                call.status = "ringing"
+                job.status = "processing"
+                job.last_error = "voicelink_accepted_unknown"
+            else:
+                call.status = "failed"
+                call.ended_at = now
+                job.status = "pending"
+                job.run_after = now + timedelta(minutes=5)
+                job.last_error = str(res.get("error") or "voicelink_rejected")[:250]
+                deferred += 1
+                dialed -= 1
+    await db.flush()
     return {"claimed": len(jobs), "dialed": dialed, "deferred": deferred, "cancelled": cancelled}

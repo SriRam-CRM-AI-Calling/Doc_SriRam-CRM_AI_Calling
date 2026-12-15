@@ -30,7 +30,8 @@ def verify_hook_signature(call_id: str, provided: str | None) -> bool:
 
 
 def inbound_hook_signature(did: str) -> str:
-    return hmac.new(signing_key().encode(), f"voicelink-inbound:{did}".encode(), hashlib.sha256).hexdigest()
+    clean = "".join(ch for ch in did if ch.isdigit()) or did
+    return hmac.new(signing_key().encode(), f"voicelink-inbound:{clean}".encode(), hashlib.sha256).hexdigest()
 
 
 def verify_inbound_hook_signature(did: str, provided: str | None) -> bool:
@@ -175,6 +176,17 @@ async def apply_webhook_status(
         from app.services.billing import bill_call_end
 
         await bill_call_end(db, call_id=call.id)
+    if call.status in TERMINAL_CALL_STATUSES:
+        from app.models.queue import CallJob
+
+        job = (
+            await db.execute(
+                select(CallJob).where(CallJob.call_id == call.id, CallJob.status == "processing")
+            )
+        ).scalar_one_or_none()
+        if job is not None:
+            job.status = "completed" if call.status == "completed" else "failed"
+            job.last_error = None if call.status == "completed" else f"call_{call.status}"
     return call
 
 
@@ -209,7 +221,7 @@ def load_call_transcript(call: Call) -> list[dict]:
 
 
 class VoicePipelineSession:
-    """Healthcare-only voice pipeline wrapper accepting prompt, tools, and executor."""
+    """Healthcare-only voice pipeline session bound to CallMediaBridge."""
 
     def __init__(
         self,
@@ -221,6 +233,22 @@ class VoicePipelineSession:
         self.system_prompt = system_prompt
         self.tool_definitions = tool_definitions
         self.tool_executor = tool_executor
+        self.bridge = None
+        self.closed = False
+        self.caller_audio_bytes = 0
+
+    def attach_bridge(self, bridge) -> None:
+        self.bridge = bridge
+        bridge.pipeline = self
+        bridge.pipeline_ready.set()
+
+    async def send_caller_audio(self, audio: bytes) -> None:
+        if self.closed or not audio:
+            return
+        self.caller_audio_bytes += len(audio)
 
     async def execute_tool(self, name: str, args: dict) -> dict:
         return await self.tool_executor(name, args)
+
+    async def close(self) -> None:
+        self.closed = True

@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M5–M10 Review Remediation
+- Enforced `verify_inbound_hook_signature` on `/api/voicelink/stream` WebSocket before `accept()`, and raw-body `X-Hub-Signature-256` verification + 256 KB cap on `/api/hooks/meta/webhook`.
+- Added `calls.tool_logs_enc`, `calls.extracted_enc` (migrating existing plaintext rows in `0015_m16_security_remediation.py`), and `call_jobs.idempotency_key`.
+- Moved Meta Graph token from URL query parameter to `Authorization: Bearer` header with `allow_redirects=False`, and added Pydantic v2 schema validation for all 12 AI tools.
+
 ## 2026-12-15 — M16 Production go-live & security pass
 - Added sliding-window rate limiting (`429 Too Many Requests`) on `/api/auth/login` and `/api/hooks/*`, `/api/voicelink/inbound`, `/api/voicelink/webhook`, and enforced strict `CORS_ORIGINS` allowlist in `CORSMiddleware`.
 - Added clinic-scoped `POST /api/clinic/patients/{patient_id}/delete-request` (`clinic_admin` + CSRF) to anonymize patient PII, notes, and call transcripts/summaries, cancel pending jobs, and record `AuditLog`.

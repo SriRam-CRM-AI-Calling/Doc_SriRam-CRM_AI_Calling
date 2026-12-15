@@ -17,7 +17,12 @@ from app.models.crm import Lead, LeadEvent, Patient
 from app.models.voice_calls import Call, Callback
 from app.services.appointments import IST
 from app.services.inbound import handle_inbound_call, schedule_missed_inbound_callback
-from app.services.post_call import decrypt_summary, process_call_end
+from app.services.post_call import (
+    decrypt_extracted,
+    decrypt_summary,
+    load_call_tool_logs,
+    process_call_end,
+)
 from app.services.voice_calls import (
     AdmissionError,
     VoicePipelineSession,
@@ -73,9 +78,9 @@ def _call_json(call: Call, include_details: bool = False) -> dict:
     }
     if include_details:
         payload["transcript"] = load_call_transcript(call)
-        payload["tool_logs"] = call.tool_logs
+        payload["tool_logs"] = load_call_tool_logs(call)
         payload["summary"] = decrypt_summary(call)
-        payload["extracted"] = call.extracted
+        payload["extracted"] = decrypt_extracted(call)
         payload["score_reason"] = call.score_reason
         payload["post_processed_at"] = (
             call.post_processed_at.isoformat() if call.post_processed_at else None
@@ -129,13 +134,6 @@ async def call_lead(lead_id: str, identity: CurrentIdentity, db: Db) -> dict:
     except AdmissionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
-    prompt = await build_ai_prompt(db, clinic_id=clinic.id, call_type="new_lead", lead_id=lead.id)
-    executor = HealthcareToolExecutor(
-        db, clinic_id=clinic.id, call_id=call.id, lead_id=lead.id, patient_id=patient.id
-    )
-    VoicePipelineSession(
-        system_prompt=prompt, tool_definitions=TOOL_DEFINITIONS, tool_executor=executor.execute
-    )
     db.add(
         LeadEvent(
             clinic_id=clinic.id,
@@ -367,15 +365,20 @@ async def voicelink_stream(
         if not verify_hook_signature(call_id, hook_key):
             await websocket.close(code=4403)
             return
-    elif not did or not hook_key:
+    elif did and hook_key:
+        if not verify_inbound_hook_signature(did, hook_key):
+            await websocket.close(code=4403)
+            return
+    else:
         await websocket.close(code=4403)
         return
 
     await websocket.accept()
     active_call_id = call_id
+    active_pipeline: VoicePipelineSession | None = None
 
     async def on_start(start_data: dict, call_sid: str) -> None:
-        nonlocal active_call_id
+        nonlocal active_call_id, active_pipeline
         async with SessionFactory() as db:
             if active_call_id is None and did:
                 try:
@@ -390,14 +393,45 @@ async def voicelink_stream(
                     call.status = "in_progress"
                     call.voicelink_call_sid = call_sid or call.voicelink_call_sid
                     call.voicelink_stream_sid = start_data.get("stream_sid") or start_data.get("streamSid")
+            call = await db.get(Call, active_call_id) if active_call_id else None
+            if call is not None:
+                prompt = await build_ai_prompt(
+                    db, clinic_id=call.clinic_id, call_type=call.call_type, lead_id=call.lead_id
+                )
+                executor = HealthcareToolExecutor(
+                    db,
+                    clinic_id=call.clinic_id,
+                    call_id=call.id,
+                    lead_id=call.lead_id,
+                    patient_id=call.patient_id,
+                )
+                active_pipeline = VoicePipelineSession(
+                    system_prompt=prompt,
+                    tool_definitions=TOOL_DEFINITIONS,
+                    tool_executor=executor.execute,
+                )
+                active_pipeline.attach_bridge(bridge)
             await db.commit()
 
+    import asyncio
+
     bridge = CallMediaBridge(websocket, on_start=on_start, dialect="voicelink")
+    input_task = asyncio.create_task(bridge.input_worker())
+    output_task = asyncio.create_task(bridge.output_worker())
     try:
         await bridge.reader()
     except WebSocketDisconnect:
         pass
     finally:
+        await bridge.close()
+        if active_pipeline is not None:
+            await active_pipeline.close()
+        for task in (input_task, output_task):
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, RuntimeError):
+                pass
         if active_call_id:
             async with SessionFactory() as db:
                 call = await db.get(Call, active_call_id)

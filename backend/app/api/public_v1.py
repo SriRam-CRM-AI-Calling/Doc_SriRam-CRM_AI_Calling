@@ -10,7 +10,7 @@ from app.models.identity import Clinic
 from app.models.voice_calls import Call
 from app.services.crm import upsert_patient_and_lead
 from app.services.platform_api import authenticate_api_key
-from app.services.post_call import decrypt_summary
+from app.services.post_call import decrypt_extracted, decrypt_summary
 from app.services.voice_calls import AdmissionError, admit_outbound_call
 
 router = APIRouter(prefix="/v1", tags=["public-v1"])
@@ -121,6 +121,6 @@ async def v1_get_call(call_id: str, clinic: ApiClinic, db: Db) -> dict:
         "duration_sec": call.duration_sec,
         "outcome": call.outcome,
         "summary": decrypt_summary(call),
-        "extracted": call.extracted,
+        "extracted": decrypt_extracted(call),
         "recording_url": call.recording_key,
     }

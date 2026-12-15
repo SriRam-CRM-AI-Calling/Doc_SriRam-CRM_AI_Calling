@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,15 +32,7 @@ class DndBody(BaseModel):
     reason: str = Field(default="Manual DND", max_length=250)
 
 
-async def _campaign_json(db: AsyncSession, camp: Campaign) -> dict:
-    rows = (
-        await db.execute(
-            select(CallJob.status, func.count())
-            .where(CallJob.clinic_id == camp.clinic_id, CallJob.campaign_id == camp.id)
-            .group_by(CallJob.status)
-        )
-    ).all()
-    counts = {st: int(cnt) for st, cnt in rows}
+def _serialize_campaign(camp: Campaign, counts: dict[str, int]) -> dict:
     return {
         "id": camp.id,
         "name": camp.name,
@@ -59,15 +51,51 @@ async def _campaign_json(db: AsyncSession, camp: Campaign) -> dict:
     }
 
 
-@router.get("/campaigns")
-async def list_campaigns(identity: CurrentIdentity, db: Db) -> dict:
-    clinic = require_clinic(identity)
+async def _campaign_json(db: AsyncSession, camp: Campaign) -> dict:
     rows = (
         await db.execute(
-            select(Campaign).where(Campaign.clinic_id == clinic.id).order_by(Campaign.created_at.desc())
+            select(CallJob.status, func.count())
+            .where(CallJob.clinic_id == camp.clinic_id, CallJob.campaign_id == camp.id)
+            .group_by(CallJob.status)
         )
-    ).scalars()
-    return {"items": [await _campaign_json(db, c) for c in rows]}
+    ).all()
+    return _serialize_campaign(camp, {st: int(cnt) for st, cnt in rows})
+
+
+@router.get("/campaigns")
+async def list_campaigns(
+    identity: CurrentIdentity,
+    db: Db,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    clinic = require_clinic(identity)
+    camps = list(
+        (
+            await db.execute(
+                select(Campaign)
+                .where(Campaign.clinic_id == clinic.id)
+                .order_by(Campaign.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        ).scalars()
+    )
+    if not camps:
+        return {"items": []}
+    camp_ids = [c.id for c in camps]
+    agg_rows = (
+        await db.execute(
+            select(CallJob.campaign_id, CallJob.status, func.count())
+            .where(CallJob.clinic_id == clinic.id, CallJob.campaign_id.in_(camp_ids))
+            .group_by(CallJob.campaign_id, CallJob.status)
+        )
+    ).all()
+    counts_by_camp: dict[str, dict[str, int]] = {cid: {} for cid in camp_ids}
+    for cid, st, cnt in agg_rows:
+        if cid in counts_by_camp:
+            counts_by_camp[cid][st] = int(cnt)
+    return {"items": [_serialize_campaign(c, counts_by_camp[c.id]) for c in camps]}
 
 
 @router.post("/campaigns", status_code=201, dependencies=[Depends(require_csrf)])

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -132,15 +133,21 @@ async def process_call_end(
     call_id: str,
     analyzer_fn: Callable[[list[dict], list[dict], bool], PostCallAnalysis] | None = None,
 ) -> Call | None:
-    call = await db.get(Call, call_id)
+    call = (
+        await db.execute(select(Call).where(Call.id == call_id).with_for_update())
+    ).scalar_one_or_none()
     if call is None:
         return None
+    if call.post_processed_at is not None:
+        return call
     transcript = load_call_transcript(call)
+    tool_logs = load_call_tool_logs(call)
     fn = analyzer_fn or analyze_transcript
-    analysis = fn(transcript, list(call.tool_logs or []), call.emergency_flagged)
+    analysis = fn(transcript, tool_logs, call.emergency_flagged)
 
     call.summary_enc = encrypt_text(analysis.summary)
-    call.extracted = analysis.extracted.model_dump()
+    call.extracted_enc = encrypt_text(json.dumps(analysis.extracted.model_dump()))
+    call.extracted = {}
     call.outcome = analysis.outcome
     call.score_reason = analysis.score_reason
     call.post_processed_at = datetime.now(UTC)
@@ -229,3 +236,19 @@ def decrypt_summary(call: Call) -> str | None:
     if not call.summary_enc:
         return None
     return decrypt_text(call.summary_enc)
+
+
+def load_call_tool_logs(call: Call) -> list[dict]:
+    import json
+
+    if call.tool_logs_enc:
+        return json.loads(decrypt_text(call.tool_logs_enc))
+    return list(call.tool_logs or [])
+
+
+def decrypt_extracted(call: Call) -> dict:
+    import json
+
+    if call.extracted_enc:
+        return json.loads(decrypt_text(call.extracted_enc))
+    return dict(call.extracted or {})

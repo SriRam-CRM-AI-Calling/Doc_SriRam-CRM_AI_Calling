@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 import aiohttp
@@ -53,6 +52,7 @@ async def ingest_lead_and_enqueue(
     form_id: str | None = None,
     form_mappings: dict | None = None,
     default_specialty: str | None = None,
+    event_id: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict:
     resolved_specialty = specialty
@@ -89,6 +89,38 @@ async def ingest_lead_and_enqueue(
         if is_inside_calling_window(cfg, now)
         else next_window_start(cfg, now)
     )
+    idem_key = f"{source}:{event_id}" if event_id else None
+    existing_job = None
+    if idem_key:
+        existing_job = (
+            await db.execute(
+                select(CallJob).where(
+                    CallJob.clinic_id == clinic_id, CallJob.idempotency_key == idem_key
+                )
+            )
+        ).scalar_one_or_none()
+    if existing_job is None:
+        existing_job = (
+            await db.execute(
+                select(CallJob).where(
+                    CallJob.clinic_id == clinic_id,
+                    CallJob.lead_id == lead.id,
+                    CallJob.job_type == "new_lead",
+                    CallJob.status.in_(("pending", "processing", "paused")),
+                )
+            )
+        ).scalar_one_or_none()
+    if existing_job is not None:
+        return {
+            "lead_id": lead.id,
+            "patient_id": patient.id,
+            "deduped": deduped,
+            "specialty": lead.specialty,
+            "job_id": existing_job.id,
+            "job_reused": True,
+            "run_after": existing_job.run_after.isoformat(),
+        }
+
     job = CallJob(
         clinic_id=clinic_id,
         lead_id=lead.id,
@@ -96,6 +128,7 @@ async def ingest_lead_and_enqueue(
         job_type="new_lead",
         status="pending",
         run_after=run_after,
+        idempotency_key=idem_key,
     )
     db.add(job)
     await db.flush()
@@ -105,15 +138,24 @@ async def ingest_lead_and_enqueue(
         "deduped": deduped,
         "specialty": lead.specialty,
         "job_id": job.id,
+        "job_reused": False,
         "run_after": run_after.isoformat(),
     }
 
 
 async def fetch_meta_lead_graph(page_token: str, leadgen_id: str) -> dict:
-    url = f"https://graph.facebook.com/v21.0/{leadgen_id}"
+    from app.core.config import settings
+
+    url = f"{settings.meta_graph_base_url.rstrip('/')}/{leadgen_id}"
+    headers = {"Authorization": f"Bearer {page_token}"}
     async with (
         aiohttp.ClientSession() as session,
-        session.get(url, params={"access_token": page_token}, timeout=aiohttp.ClientTimeout(total=10)) as resp,
+        session.get(
+            url,
+            headers=headers,
+            allow_redirects=False,
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp,
     ):
         resp.raise_for_status()
         return await resp.json()
@@ -129,36 +171,62 @@ def extract_meta_fields(graph_payload: dict) -> dict[str, str]:
     return out
 
 
-async def source_report(db: AsyncSession, *, clinic_id: str) -> list[dict]:
-    leads = list((await db.execute(select(Lead).where(Lead.clinic_id == clinic_id))).scalars())
-    connected_lead_ids = set(
-        (
-            await db.execute(
-                select(Call.lead_id).where(
-                    Call.clinic_id == clinic_id,
-                    Call.lead_id.is_not(None),
-                    Call.status.in_(("in_progress", "completed")),
-                    Call.outcome != "no_answer",
-                )
+async def source_report(db: AsyncSession, *, clinic_id: str, days: int = 90) -> list[dict]:
+    from sqlalchemy import case, func
+
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    connected_sq = (
+        select(Call.lead_id)
+        .where(
+            Call.clinic_id == clinic_id,
+            Call.lead_id.is_not(None),
+            Call.status.in_(("in_progress", "completed")),
+            Call.outcome != "no_answer",
+        )
+        .distinct()
+        .subquery()
+    )
+    campaign_col = func.coalesce(Lead.campaign, "direct")
+    rows = (
+        await db.execute(
+            select(
+                Lead.source,
+                campaign_col.label("campaign"),
+                func.count(Lead.id),
+                func.count(connected_sq.c.lead_id),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Lead.stage.in_(("Appointment booked", "Visited", "Treatment started")), 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Lead.stage.in_(("Visited", "Treatment started")), 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
             )
-        ).scalars()
-    )
-
-    grouped: dict[tuple[str, str], dict] = defaultdict(
-        lambda: {"leads": 0, "connected": 0, "booked": 0, "visited": 0}
-    )
-    for lead in leads:
-        key = (lead.source, lead.campaign or "direct")
-        bucket = grouped[key]
-        bucket["leads"] += 1
-        if lead.id in connected_lead_ids:
-            bucket["connected"] += 1
-        if lead.stage in ("Appointment booked", "Visited", "Treatment started"):
-            bucket["booked"] += 1
-        if lead.stage in ("Visited", "Treatment started"):
-            bucket["visited"] += 1
-
+            .outerjoin(connected_sq, Lead.id == connected_sq.c.lead_id)
+            .where(Lead.clinic_id == clinic_id, Lead.created_at >= cutoff)
+            .group_by(Lead.source, campaign_col)
+            .order_by(Lead.source, campaign_col)
+        )
+    ).all()
     return [
-        {"source": src, "campaign": camp, **counts}
-        for (src, camp), counts in sorted(grouped.items())
+        {
+            "source": src,
+            "campaign": camp,
+            "leads": int(total),
+            "connected": int(conn),
+            "booked": int(booked),
+            "visited": int(visited),
+        }
+        for src, camp, total, conn, booked, visited in rows
     ]

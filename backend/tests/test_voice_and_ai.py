@@ -12,6 +12,7 @@ from app.models.base import Base
 from app.models.clinic_setup import FAQ, Branch, Doctor, DoctorSchedule, Service
 from app.models.identity import Clinic, Membership, User
 from app.models.voice_calls import Call
+from app.services.post_call import load_call_tool_logs
 from app.services.templates import seed_clinic_defaults
 from app.services.voice_calls import (
     admit_inbound_call,
@@ -271,7 +272,8 @@ def test_lead_call_blocked_on_opt_out_and_30_scripted_hinglish_turns(voice_env):
             call_row = await db.get(Call, call_id)
             assert call_row is not None
             assert call_row.emergency_flagged is True
-            assert len(call_row.tool_logs) >= 30
+            assert call_row.tool_logs == []
+            assert len(load_call_tool_logs(call_row)) >= 30
             await db.commit()
 
     asyncio.run(run_30_turns())

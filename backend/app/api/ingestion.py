@@ -2,7 +2,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -252,13 +252,73 @@ async def process_meta_webhook_payload(
                 ad_id=ad_id,
                 form_id=form_id,
                 form_mappings=integ.form_mappings,
+                event_id=leadgen_id,
             )
             ingested += 1
     return ingested
 
 
 @router.post("/hooks/meta/webhook")
-async def receive_meta_webhook(payload: dict, db: Db) -> dict:
+async def receive_meta_webhook(request: Request, db: Db) -> dict:
+    import hashlib
+    import hmac
+    import json
+
+    from app.core.config import settings
+    from app.core.crypto import decrypt_text
+    from app.models.whatsapp import WhatsAppConfig
+
+    raw_body = await request.body()
+    if len(raw_body) > 262_144:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Payload too large")
+
+    sig_header = request.headers.get("X-Hub-Signature-256", "")
+    if not sig_header.startswith("sha256="):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing X-Hub-Signature-256")
+    provided_sig = sig_header[7:].strip().lower()
+
+    try:
+        payload = json.loads(raw_body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON") from exc
+
+    secrets_to_try: list[str] = []
+    if settings.meta_app_secret and settings.meta_app_secret.get_secret_value():
+        secrets_to_try.append(settings.meta_app_secret.get_secret_value())
+
+    page_ids = {
+        str(entry.get("id") or "")
+        for entry in (payload.get("entry") or [])
+        if entry.get("id")
+    }
+    if page_ids:
+        integs = (
+            await db.execute(
+                select(Integration).where(
+                    Integration.provider == "meta",
+                    Integration.active.is_(True),
+                    Integration.external_id.in_(page_ids),
+                )
+            )
+        ).scalars()
+        for integ in integs:
+            wa_cfg = (
+                await db.execute(
+                    select(WhatsAppConfig).where(WhatsAppConfig.clinic_id == integ.clinic_id)
+                )
+            ).scalar_one_or_none()
+            if wa_cfg is not None and wa_cfg.app_secret_enc:
+                secrets_to_try.append(decrypt_text(wa_cfg.app_secret_enc))
+
+    if not any(
+        hmac.compare_digest(
+            hmac.new(sec.encode("utf-8"), raw_body, hashlib.sha256).hexdigest(),
+            provided_sig,
+        )
+        for sec in secrets_to_try
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid Meta webhook signature")
+
     count = await process_meta_webhook_payload(db, payload)
     await db.commit()
     return {"ok": True, "ingested": count}

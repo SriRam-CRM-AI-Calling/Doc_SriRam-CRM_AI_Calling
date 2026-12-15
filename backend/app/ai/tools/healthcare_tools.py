@@ -1,7 +1,9 @@
+import json
 import time
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
-from app.core.crypto import encrypt_text
+from app.core.crypto import decrypt_text, encrypt_text
 from app.models.clinic_setup import FAQ, Branch, ClinicSettings, Doctor, DoctorSchedule, Service
 from app.models.crm import Lead, LeadEvent, Note
 from app.models.voice_calls import Call
@@ -14,6 +16,7 @@ from app.services.appointments import (
     reschedule_appointment,
 )
 from app.services.templates import default_clinic_settings
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +34,83 @@ TOOL_DEFINITIONS: list[dict] = [
     {"name": "flag_emergency", "parameters": {"type": "object", "properties": {"symptom": {"type": "string"}}, "required": ["symptom"]}},
     {"name": "end_call", "parameters": {"type": "object", "properties": {"outcome": {"type": "string"}}, "required": ["outcome"]}},
 ]
+
+
+class _TopicArgs(BaseModel):
+    topic: str = Field(min_length=1, max_length=120)
+
+
+class _DoctorArgs(BaseModel):
+    specialty_or_name: str = Field(min_length=1, max_length=120)
+
+
+class _ServiceArgs(BaseModel):
+    service: str = Field(min_length=1, max_length=120)
+
+
+class _FindSlotsArgs(BaseModel):
+    doctor: str = Field(min_length=1, max_length=120)
+    date_pref: str = Field(default="", max_length=20)
+
+
+class _BookArgs(BaseModel):
+    doctor_id: str = Field(min_length=1, max_length=64)
+    slot_start: str = Field(min_length=10, max_length=40)
+    for_whom: str | None = Field(default=None, max_length=32)
+    relation: str | None = Field(default=None, max_length=64)
+    patient_age: int | None = Field(default=None, ge=0, le=130)
+
+
+class _RescheduleCancelArgs(BaseModel):
+    appointment_id: str = Field(min_length=1, max_length=64)
+    action: Literal["reschedule", "cancel"]
+    new_slot_start: str | None = Field(default=None, max_length=40)
+
+
+class _SaveDetailsArgs(BaseModel):
+    for_whom: str | None = Field(default=None, max_length=32)
+    relation: str | None = Field(default=None, max_length=64)
+    patient_age: int | None = Field(default=None, ge=0, le=130)
+    problem: str | None = Field(default=None, max_length=300)
+    duration: str | None = Field(default=None, max_length=120)
+    prior_treatment: str | None = Field(default=None, max_length=300)
+
+
+class _CallbackArgs(BaseModel):
+    when: str = Field(min_length=1, max_length=80)
+    reason: str = Field(default="", max_length=250)
+
+
+class _SendWhatsAppArgs(BaseModel):
+    message_type: str = Field(min_length=1, max_length=40)
+
+
+class _TransferArgs(BaseModel):
+    reason: str = Field(min_length=1, max_length=250)
+
+
+class _EmergencyArgs(BaseModel):
+    symptom: str = Field(min_length=1, max_length=250)
+
+
+class _EndCallArgs(BaseModel):
+    outcome: str = Field(min_length=1, max_length=64)
+
+
+TOOL_ARG_SCHEMAS: dict[str, type[BaseModel]] = {
+    "get_clinic_info": _TopicArgs,
+    "get_doctor_info": _DoctorArgs,
+    "get_service_fee": _ServiceArgs,
+    "find_slots": _FindSlotsArgs,
+    "book_appointment": _BookArgs,
+    "reschedule_or_cancel": _RescheduleCancelArgs,
+    "save_patient_details": _SaveDetailsArgs,
+    "schedule_callback": _CallbackArgs,
+    "send_whatsapp": _SendWhatsAppArgs,
+    "transfer_to_human": _TransferArgs,
+    "flag_emergency": _EmergencyArgs,
+    "end_call": _EndCallArgs,
+}
 
 
 class HealthcareToolExecutor:
@@ -52,17 +132,31 @@ class HealthcareToolExecutor:
     async def execute(self, name: str, args: dict) -> dict:
         started = time.perf_counter()
         handler = getattr(self, f"_tool_{name}", None)
+        schema = TOOL_ARG_SCHEMAS.get(name)
         if handler is None:
             result = {"found": False, "error": f"Unknown tool: {name}"}
+        elif not isinstance(args, dict):
+            result = {"found": False, "error": "Invalid tool arguments: expected object"}
+        elif schema is not None:
+            try:
+                validated = schema.model_validate(args)
+                result = await handler(**validated.model_dump())
+            except ValidationError as exc:
+                result = {"found": False, "error": f"Invalid tool arguments: {exc.errors()[0]['msg']}"}
         else:
             result = await handler(**args)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if self.call_id:
             call = await self.db.get(Call, self.call_id)
             if call is not None and call.clinic_id == self.clinic_id:
-                logs = list(call.tool_logs or [])
+                logs: list = []
+                if call.tool_logs_enc:
+                    logs = json.loads(decrypt_text(call.tool_logs_enc))
+                elif call.tool_logs:
+                    logs = list(call.tool_logs)
                 logs.append({"tool": name, "args": args, "result": result, "ms": elapsed_ms})
-                call.tool_logs = logs
+                call.tool_logs_enc = encrypt_text(json.dumps(logs))
+                call.tool_logs = []
         return result
 
     async def _settings(self) -> dict:

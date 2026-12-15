@@ -447,6 +447,9 @@ async def request_patient_data_deletion(
     for c in calls:
         c.transcript_enc = None
         c.summary_enc = None
+        c.tool_logs_enc = None
+        c.extracted_enc = None
+        c.tool_logs = []
         c.extracted = {}
 
     jobs = (
