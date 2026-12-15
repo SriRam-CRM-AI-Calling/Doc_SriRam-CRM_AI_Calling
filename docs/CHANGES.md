@@ -1,5 +1,9 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M10 Lead ingestion
+- Added `integrations` and `webhook_endpoints` (`0009_m10_lead_ingestion.py`). Meta page tokens and Google keys are Fernet-encrypted at rest (`token_enc`) and webhook secrets are SHA-256 hashed (`secret_hash`); no API returns secrets or tokens, even masked.
+- Enforced header/token verification on all public ingestion hooks (`X-Webhook-Secret`, `hub.verify_token`, `google_key`) and `clinic_admin` + CSRF on integration configuration routes.
+
 ## 2026-12-15 — M9 Calling queue and compliance
 - Added `dnd_numbers` (Fernet-encrypted phone + clinic-scoped HMAC hash), `campaigns`, and `call_jobs` (`0008_m9_queue_compliance.py`).
 - Enforced pre-dial compliance before every queued dial: clinic enabled, wallet stub, campaign running, DND/opt-out check, `Asia/Kolkata` calling window, and max attempts; `"call mat karo"` in post-call analysis automatically adds to `dnd_numbers` and cancels pending jobs.

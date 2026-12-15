@@ -1,18 +1,18 @@
 # Handoff
 
 ## Current state
-M9 (Calling queue and compliance) is complete and verified on branch `feat/m9-queue-compliance` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository.
+M10 (Lead ingestion: website webhook, Meta Lead Ads, Google Ads, speed-to-lead, source report) is complete and verified on branch `feat/m10-lead-ingestion` in DOC_CRM_AI_Calling. Do not edit or push the old AI Calling source repository.
 
 ## How to resume
-Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-009.md`. Start M10 (Lead ingestion: website hook, Meta Lead Ads, Google Ads, speed-to-lead, source report) on a new module branch when requested. Do not edit existing migrations (`0001`–`0008`).
+Read `AGENTS.md`, `docs/BLUEPRINT.md`, `docs/PROGRESS.md`, and `docs/tasks/T-010.md`. Start M11 (WhatsApp follow-ups: provider adapter, `message_templates`, `whatsapp_messages`, auto-confirmation) on a new module branch when requested. Do not edit existing migrations (`0001`–`0009`).
 
 ## Next step
-Start M10 (Lead ingestion) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
+Start M11 (WhatsApp follow-ups) when requested, or follow `docs/STAGING_DEPLOY.md` to provision AWS/GitHub staging.
 
 ## Verified so far
-- Backend: `33 passed, 1 skipped` (including `test_queue_compliance.py`) + Ruff (`All checks passed!`).
-- Frontend: Vitest `14 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
-- Database/Alembic: `0008_m9_queue_compliance` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
+- Backend: `36 passed, 1 skipped` (including `test_ingestion.py`) + Ruff (`All checks passed!`).
+- Frontend: Vitest `15 passed` (`src/App.test.tsx`); `tsc -b && vite build` passed.
+- Database/Alembic: `0009_m10_lead_ingestion` applied via `alembic upgrade head` and `alembic check` passed against Compose PostgreSQL with no model/schema drift.
 - Compose smoke (rebuilt images): `/api/health` returned 200 `{"status":"ok"}`, frontend returned HTTP 200.
 
 ## Code map

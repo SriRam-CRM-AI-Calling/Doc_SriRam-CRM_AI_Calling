@@ -5,6 +5,7 @@ import { CallsWorkspace } from "./CallsWorkspace";
 import { CampaignsWorkspace } from "./CampaignsWorkspace";
 import { ClinicSetupWizard } from "./ClinicSetupWizard";
 import { CrmWorkspace } from "./CrmWorkspace";
+import { IntegrationsWorkspace } from "./IntegrationsWorkspace";
 
 type OwnerTemplate = { id: string; call_type: string; version: number; prompt_text: string; tools: string[]; outcomes: string[] };
 type PhoneNumberItem = { id: string; did: string; clinic_id: string | null; channels: number; inbound_enabled: boolean; outbound_enabled: boolean; active: boolean };
@@ -232,7 +233,7 @@ function DashboardCards() {
 function Workspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
   const owner = session.role === "platform_owner";
   const [section, setSection] = useState<"dashboard" | "leads" | "patients" | "appointments" | "calls" | "campaigns" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
-  const [settingsTab, setSettingsTab] = useState<"team" | "wizard">("team");
+  const [settingsTab, setSettingsTab] = useState<"team" | "wizard" | "integrations">("team");
   const [logoutError, setLogoutError] = useState("");
   return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">+</span><div><strong>Doctor CRM</strong><small>AI CALLING</small></div></div>
     <p className="nav-caption">NAVIGATION</p><nav aria-label="Main navigation">
@@ -250,8 +251,8 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => Pr
     <div className="main-column"><header className="topbar"><div><span className="eyebrow">{owner ? "OWNER CONSOLE" : "CLINIC WORKSPACE"}</span><h1>{owner ? "Platform overview" : session.clinic?.name ?? "Clinic workspace"}</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
       {logoutError && <ErrorMessage message={logoutError} />}
       {owner ? <OwnerConsole /> : section === "campaigns" ? <CampaignsWorkspace role={session.role} /> : section === "calls" ? <CallsWorkspace /> : section === "appointments" ? <CalendarWorkspace role={session.role} /> : section === "leads" || section === "patients" ? <CrmWorkspace role={session.role} initialTab={section} /> : session.role === "clinic_admin" && section === "settings" ? <>
-        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button></div>
-        {settingsTab === "team" ? <ClinicUsers /> : <ClinicSetupWizard />}
+        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button><button className={settingsTab === "integrations" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("integrations")}>Integrations &amp; sources</button></div>
+        {settingsTab === "team" ? <ClinicUsers /> : settingsTab === "wizard" ? <ClinicSetupWizard /> : <IntegrationsWorkspace />}
       </> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><DashboardCards /></section>}
     </div></div>;
 }

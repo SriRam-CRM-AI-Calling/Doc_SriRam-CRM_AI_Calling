@@ -1,7 +1,16 @@
 # Project Progress
 
-## Current module: M9 Calling queue and compliance
-Status: M9 complete and verified on branch `feat/m9-queue-compliance`; private GitHub push and M10+ remain pending
+## Current module: M10 Lead ingestion & source report
+Status: M10 complete and verified on branch `feat/m10-lead-ingestion`; private GitHub push and M11+ remain pending
+
+### M10 implemented
+- Added `integrations` and `webhook_endpoints` tables (`0009_m10_lead_ingestion.py`) with encrypted provider tokens (`token_enc`) and hashed secrets (`secret_hash`, `verify_token_hash`).
+- Built `backend/app/services/ingestion.py` & `backend/app/api/ingestion.py`: website webhook (`POST /api/hooks/{clinic_key}/lead`), Meta Lead Ads verify + `leadgen` Graph API fetch (`GET/POST /api/hooks/meta/webhook`), Google Ads lead webhook (`POST /api/hooks/google/lead`), campaign/form specialty routing, 30s speed-to-lead `new_lead` job enqueueing, and `GET /api/clinic/reports/sources`.
+- Built `frontend/src/IntegrationsWorkspace.tsx` (Meta page connect, Google key, Website webhook, and Source attribution report).
+- Verified Ruff (`0 remaining`), frontend Vitest (15 passed), Vite production build, and backend `pytest`.
+
+## Previous module: M9 Calling queue and compliance
+Status: Complete and verified on `feat/m9-queue-compliance` (`b690b37`)
 
 ### M9 implemented
 - Added `dnd_numbers`, `campaigns`, and `call_jobs` tables (`0008_m9_queue_compliance.py`).

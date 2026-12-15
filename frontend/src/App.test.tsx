@@ -191,3 +191,16 @@ test("receptionist can open Campaigns workspace and view DND count", async () =>
   expect(await screen.findByText("Dental Drive")).toBeInTheDocument();
   expect(screen.getByText("DND numbers (1)")).toBeInTheDocument();
 });
+
+test("clinic_admin can open Integrations & sources tab and see source report", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "admin@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "clinic_admin" }));
+    if (url.endsWith("/api/clinic/integrations")) return Promise.resolve(response({ integrations: [], webhooks: [] }));
+    if (url.endsWith("/api/clinic/reports/sources")) return Promise.resolve(response({ items: [{ source: "meta", campaign: "Implant-Dec", leads: 4, connected: 3, booked: 2, visited: 1 }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Integrations & sources" }));
+  expect(await screen.findByText("Implant-Dec")).toBeInTheDocument();
+});

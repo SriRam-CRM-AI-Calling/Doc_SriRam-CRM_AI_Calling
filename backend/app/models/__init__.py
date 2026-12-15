@@ -19,6 +19,7 @@ from app.models.crm import (
     Tag,
 )
 from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, User
+from app.models.ingestion import Integration, WebhookEndpoint
 from app.models.queue import CallJob, Campaign, DndNumber
 from app.models.voice_calls import Call, Callback, PhoneNumber
 
@@ -39,6 +40,7 @@ __all__ = [
     "Doctor",
     "DoctorSchedule",
     "ImportJob",
+    "Integration",
     "Lead",
     "LeadEvent",
     "Membership",
@@ -50,4 +52,5 @@ __all__ = [
     "Service",
     "Tag",
     "User",
+    "WebhookEndpoint",
 ]

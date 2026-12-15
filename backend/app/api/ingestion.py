@@ -1,0 +1,353 @@
+import secrets
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import require_csrf
+from app.core.crypto import decrypt_text, encrypt_text
+from app.core.database import get_session
+from app.core.tenancy import CurrentIdentity, require_clinic, require_role
+from app.models.ingestion import Integration, WebhookEndpoint
+from app.services.ingestion import (
+    extract_meta_fields,
+    fetch_meta_lead_graph,
+    ingest_lead_and_enqueue,
+    secret_digest,
+    source_report,
+    verify_secret,
+)
+
+router = APIRouter(tags=["ingestion"])
+Db = Annotated[AsyncSession, Depends(get_session)]
+MetaFetcher = Callable[[str, str], Awaitable[dict]]
+
+
+class MetaIntegrationBody(BaseModel):
+    page_id: str = Field(min_length=2, max_length=128)
+    page_name: str = Field(min_length=2, max_length=160)
+    page_token: str = Field(min_length=8, max_length=512)
+    verify_token: str = Field(min_length=4, max_length=128)
+    form_mappings: dict = Field(default_factory=dict)
+
+
+class GoogleIntegrationBody(BaseModel):
+    display_name: str = Field(default="Google Ads", min_length=2, max_length=160)
+    google_key: str = Field(min_length=8, max_length=256)
+    form_mappings: dict = Field(default_factory=dict)
+
+
+class WebhookEndpointBody(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    secret: str = Field(min_length=8, max_length=256)
+    field_mapping: dict[str, str] = Field(default_factory=dict)
+    default_specialty: str | None = Field(default=None, max_length=120)
+
+
+@router.get("/clinic/integrations")
+async def list_integrations(identity: CurrentIdentity, db: Db) -> dict:
+    require_role(identity, "clinic_admin")
+    clinic = require_clinic(identity)
+    ints = (
+        await db.execute(
+            select(Integration).where(Integration.clinic_id == clinic.id).order_by(Integration.created_at)
+        )
+    ).scalars()
+    hooks = (
+        await db.execute(
+            select(WebhookEndpoint)
+            .where(WebhookEndpoint.clinic_id == clinic.id)
+            .order_by(WebhookEndpoint.created_at)
+        )
+    ).scalars()
+    return {
+        "integrations": [
+            {
+                "id": i.id,
+                "provider": i.provider,
+                "external_id": i.external_id,
+                "display_name": i.display_name,
+                "connected": bool(i.token_enc),
+                "form_mappings": i.form_mappings,
+                "active": i.active,
+            }
+            for i in ints
+        ],
+        "webhooks": [
+            {
+                "id": h.id,
+                "clinic_key": h.clinic_key,
+                "name": h.name,
+                "field_mapping": h.field_mapping,
+                "default_specialty": h.default_specialty,
+                "active": h.active,
+            }
+            for h in hooks
+        ],
+    }
+
+
+@router.post("/clinic/integrations/meta", status_code=201, dependencies=[Depends(require_csrf)])
+async def save_meta_integration(body: MetaIntegrationBody, identity: CurrentIdentity, db: Db) -> dict:
+    require_role(identity, "clinic_admin")
+    clinic = require_clinic(identity)
+    row = (
+        await db.execute(
+            select(Integration).where(
+                Integration.clinic_id == clinic.id,
+                Integration.provider == "meta",
+                Integration.external_id == body.page_id.strip(),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        row = Integration(
+            clinic_id=clinic.id,
+            provider="meta",
+            external_id=body.page_id.strip(),
+        )
+        db.add(row)
+    row.display_name = body.page_name.strip()
+    row.token_enc = encrypt_text(body.page_token.strip())
+    row.verify_token_hash = secret_digest(body.verify_token.strip())
+    row.form_mappings = body.form_mappings
+    row.active = True
+    await db.commit()
+    return {
+        "id": row.id,
+        "provider": row.provider,
+        "external_id": row.external_id,
+        "display_name": row.display_name,
+        "connected": True,
+    }
+
+
+@router.post("/clinic/integrations/google", status_code=201, dependencies=[Depends(require_csrf)])
+async def save_google_integration(
+    body: GoogleIntegrationBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, "clinic_admin")
+    clinic = require_clinic(identity)
+    row = (
+        await db.execute(
+            select(Integration).where(
+                Integration.clinic_id == clinic.id, Integration.provider == "google"
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        row = Integration(clinic_id=clinic.id, provider="google")
+        db.add(row)
+    row.display_name = body.display_name.strip()
+    row.token_enc = encrypt_text(body.google_key.strip())
+    row.verify_token_hash = secret_digest(body.google_key.strip())
+    row.form_mappings = body.form_mappings
+    row.active = True
+    await db.commit()
+    return {
+        "id": row.id,
+        "provider": row.provider,
+        "display_name": row.display_name,
+        "connected": True,
+    }
+
+
+@router.post("/clinic/integrations/webhooks", status_code=201, dependencies=[Depends(require_csrf)])
+async def create_webhook_endpoint(
+    body: WebhookEndpointBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, "clinic_admin")
+    clinic = require_clinic(identity)
+    hook = WebhookEndpoint(
+        clinic_id=clinic.id,
+        clinic_key=f"wh_{secrets.token_urlsafe(12)}",
+        name=body.name.strip(),
+        secret_hash=secret_digest(body.secret),
+        field_mapping=body.field_mapping,
+        default_specialty=body.default_specialty,
+    )
+    db.add(hook)
+    await db.commit()
+    return {
+        "id": hook.id,
+        "clinic_key": hook.clinic_key,
+        "name": hook.name,
+        "field_mapping": hook.field_mapping,
+        "default_specialty": hook.default_specialty,
+    }
+
+
+@router.get("/clinic/reports/sources")
+async def get_source_report(identity: CurrentIdentity, db: Db) -> dict:
+    clinic = require_clinic(identity)
+    return {"items": await source_report(db, clinic_id=clinic.id)}
+
+
+@router.get("/hooks/meta/webhook")
+async def verify_meta_webhook(
+    db: Db,
+    hub_mode: Annotated[str | None, Query(alias="hub.mode")] = None,
+    hub_verify_token: Annotated[str | None, Query(alias="hub.verify_token")] = None,
+    hub_challenge: Annotated[str | None, Query(alias="hub.challenge")] = None,
+) -> PlainTextResponse:
+    if hub_mode != "subscribe" or not hub_verify_token or not hub_challenge:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Verification failed")
+    match = (
+        await db.execute(
+            select(Integration.id).where(
+                Integration.provider == "meta",
+                Integration.active.is_(True),
+                Integration.verify_token_hash == secret_digest(hub_verify_token),
+            )
+        )
+    ).scalar_one_or_none()
+    if match is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Verification failed")
+    return PlainTextResponse(hub_challenge)
+
+
+async def process_meta_webhook_payload(
+    db: AsyncSession, payload: dict, *, fetcher: MetaFetcher = fetch_meta_lead_graph
+) -> int:
+    ingested = 0
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            val = change.get("value") or {}
+            page_id = str(val.get("page_id") or entry.get("id") or "").strip()
+            leadgen_id = str(val.get("leadgen_id") or "").strip()
+            form_id = str(val.get("form_id") or "").strip() or None
+            ad_id = str(val.get("ad_id") or "").strip() or None
+            if not page_id or not leadgen_id:
+                continue
+            integ = (
+                await db.execute(
+                    select(Integration).where(
+                        Integration.provider == "meta",
+                        Integration.external_id == page_id,
+                        Integration.active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+            if integ is None or not integ.token_enc:
+                continue
+            graph = await fetcher(decrypt_text(integ.token_enc), leadgen_id)
+            fields = extract_meta_fields(graph)
+            name = fields.get("full_name") or fields.get("name") or "Meta Lead"
+            phone = fields.get("phone_number") or fields.get("phone") or ""
+            if not phone:
+                continue
+            await ingest_lead_and_enqueue(
+                db,
+                clinic_id=integ.clinic_id,
+                name=name,
+                phone=phone,
+                source="meta",
+                consent_source="form",
+                city=fields.get("city"),
+                campaign=str(graph.get("campaign_name") or "") or None,
+                ad_id=ad_id,
+                form_id=form_id,
+                form_mappings=integ.form_mappings,
+            )
+            ingested += 1
+    return ingested
+
+
+@router.post("/hooks/meta/webhook")
+async def receive_meta_webhook(payload: dict, db: Db) -> dict:
+    count = await process_meta_webhook_payload(db, payload)
+    await db.commit()
+    return {"ok": True, "ingested": count}
+
+
+@router.post("/hooks/google/lead", status_code=201)
+async def receive_google_lead(payload: dict, db: Db) -> dict:
+    google_key = str(payload.get("google_key") or "").strip()
+    if not google_key:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing google_key")
+    integ = (
+        await db.execute(
+            select(Integration).where(
+                Integration.provider == "google",
+                Integration.active.is_(True),
+                Integration.verify_token_hash == secret_digest(google_key),
+            )
+        )
+    ).scalar_one_or_none()
+    if integ is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid google_key")
+
+    col_map: dict[str, str] = {}
+    for col in payload.get("user_column_data") or []:
+        cid = str(col.get("column_id") or "").upper()
+        val = str(col.get("string_value") or "").strip()
+        if cid and val:
+            col_map[cid] = val
+    name = col_map.get("FULL_NAME") or str(payload.get("name") or "Google Lead")
+    phone = col_map.get("PHONE_NUMBER") or str(payload.get("phone") or "")
+    campaign = str(payload.get("campaign_id") or "") or None
+    form_id = str(payload.get("form_id") or "") or None
+    try:
+        res = await ingest_lead_and_enqueue(
+            db,
+            clinic_id=integ.clinic_id,
+            name=name,
+            phone=phone,
+            source="google",
+            consent_source="form",
+            campaign=campaign,
+            form_id=form_id,
+            form_mappings=integ.form_mappings,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await db.commit()
+    return res
+
+
+@router.post("/hooks/{clinic_key}/lead", status_code=201)
+async def website_lead_hook(
+    clinic_key: str,
+    payload: dict,
+    db: Db,
+    x_webhook_secret: Annotated[str | None, Header()] = None,
+) -> dict:
+    hook = (
+        await db.execute(
+            select(WebhookEndpoint).where(
+                WebhookEndpoint.clinic_key == clinic_key, WebhookEndpoint.active.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+    if hook is None or not verify_secret(x_webhook_secret, hook.secret_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid webhook credentials")
+
+    mapping = hook.field_mapping or {}
+    name = str(payload.get(mapping.get("name", "name")) or "").strip()
+    phone = str(payload.get(mapping.get("phone", "phone")) or "").strip()
+    city = payload.get(mapping.get("city", "city"))
+    specialty = payload.get(mapping.get("specialty", "specialty"))
+    campaign = payload.get(mapping.get("campaign", "campaign"))
+    notes = payload.get(mapping.get("notes", "notes"))
+    try:
+        res = await ingest_lead_and_enqueue(
+            db,
+            clinic_id=hook.clinic_id,
+            name=name,
+            phone=phone,
+            source="website",
+            consent_source="form",
+            city=str(city) if city else None,
+            specialty=str(specialty) if specialty else None,
+            campaign=str(campaign) if campaign else None,
+            notes=str(notes) if notes else None,
+            default_specialty=hook.default_specialty,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await db.commit()
+    return res
