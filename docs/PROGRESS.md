@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M15 Tier 1 / Tier 2, Feature Toggles, Public API v1, Webhooks & Sheets
-Status: M15 complete and locally verified on branch `feat/m15-tiers-public-api`; M16 (Production go-live) remains pending
+## Current module: M16 Production go-live & security pass
+Status: M16 complete and locally verified on branch `feat/m16-production-security`; all blueprint modules M0–M16 implemented
+
+### M16 implemented
+- Added sliding-window rate limiting (`backend/app/core/rate_limit.py`) on `/api/auth/login` and webhook/VoiceLink hooks (`/api/hooks/*`, `/api/voicelink/inbound`, `/api/voicelink/webhook`), strict `CORS_ORIGINS` allowlist, and optional `SENTRY_DSN` hook (`backend/app/core/config.py`, `backend/app/main.py`).
+- Added clinic-scoped `POST /api/clinic/patients/{patient_id}/delete-request` (`backend/app/api/crm.py`) for DPDP erasure/anonymization (anonymizes `Patient` PII, `Note.content_enc`, `Call` transcripts/summaries, cancels pending `CallJob`s, and logs `AuditLog`).
+- Added `docs/RUNBOOK.md` (backup/restore test procedure, `/api/health` uptime check, CloudWatch alarms, `clinicapp.bsgdigitalmedia.com` isolation) and `.github/workflows/deploy-prod.yml` (tag `v*` production deploy).
+- Added `backend/tests/test_security_m16.py` (rate limit, CORS, DPDP delete request, cross-clinic isolation pass, and 5-parallel-call concurrency test).
+- Verified Ruff (`0 remaining`), backend `pytest` (`51 passed, 1 skipped`), frontend Vitest (`17 passed`), and `tsc -b && vite build`.
+
+## Previous module: M15 Tier 1 / Tier 2, Feature Toggles, Public API v1, Webhooks & Sheets
+Status: M15 complete and locally verified on branch `feat/m15-tiers-public-api` (`3af3b00`)
 
 ### M15 implemented
 - Added `clinics.tier_preset`, `clinics.feature_flags`, `api_keys`, `outbound_webhooks`, `outbound_webhook_deliveries`, and `sheet_configs` (`0014_m15_tiers_public_api.py`).

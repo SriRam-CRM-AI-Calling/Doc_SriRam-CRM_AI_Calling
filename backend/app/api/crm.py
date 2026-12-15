@@ -402,6 +402,78 @@ async def update_patient_flags(
     return serialize_patient(patient)
 
 
+@router.post("/patients/{patient_id}/delete-request", dependencies=[Depends(require_csrf)])
+async def request_patient_data_deletion(
+    patient_id: str, identity: CurrentIdentity, db: Db
+) -> dict:
+    import hashlib
+
+    from app.core.crypto import encrypt_text
+    from app.models.identity import AuditLog
+    from app.models.queue import CallJob
+    from app.models.voice_calls import Call
+
+    require_role(identity, "clinic_admin")
+    clinic = require_clinic(identity)
+    patient = (
+        await db.execute(
+            select(Patient).where(Patient.id == patient_id, Patient.clinic_id == clinic.id)
+        )
+    ).scalar_one_or_none()
+    if patient is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+
+    patient.name_enc = encrypt_text("Deleted Patient")
+    patient.phone_enc = encrypt_text(f"deleted:{patient.id}")
+    patient.phone_hash = hashlib.sha256(f"deleted:{clinic.id}:{patient.id}".encode()).hexdigest()
+    patient.city = None
+    patient.age = None
+    patient.opted_out = True
+    patient.dnd = True
+
+    notes = (
+        await db.execute(
+            select(Note).where(Note.clinic_id == clinic.id, Note.patient_id == patient.id)
+        )
+    ).scalars()
+    for n in notes:
+        n.content_enc = encrypt_text("[deleted]")
+
+    calls = (
+        await db.execute(
+            select(Call).where(Call.clinic_id == clinic.id, Call.patient_id == patient.id)
+        )
+    ).scalars()
+    for c in calls:
+        c.transcript_enc = None
+        c.summary_enc = None
+        c.extracted = {}
+
+    jobs = (
+        await db.execute(
+            select(CallJob).where(
+                CallJob.clinic_id == clinic.id,
+                CallJob.patient_id == patient.id,
+                CallJob.status.in_(("pending", "paused")),
+            )
+        )
+    ).scalars()
+    for j in jobs:
+        j.status = "cancelled"
+        j.last_error = "dpdp_delete_request"
+
+    db.add(
+        AuditLog(
+            clinic_id=clinic.id,
+            actor_user_id=identity.user.id,
+            action="patient_delete_request",
+            target_id=patient.id,
+        )
+    )
+    await db.commit()
+    return {"patient_id": patient.id, "status": "anonymized"}
+
+
 @router.post("/leads/import/preview", dependencies=[Depends(require_csrf)])
 async def preview_lead_import(
     identity: CurrentIdentity,

@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     )
     jwt_secret: SecretStr | None = None
     encryption_key: SecretStr | None = None
+    cors_origins: str = "http://localhost:5173,https://clinicapp.bsgdigitalmedia.com"
+    sentry_dsn: str = ""
+    rate_limit_login_per_min: int = 30
+    rate_limit_hooks_per_min: int = 120
 
 
 

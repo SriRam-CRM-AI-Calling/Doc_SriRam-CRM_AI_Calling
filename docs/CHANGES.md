@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M16 Production go-live & security pass
+- Added sliding-window rate limiting (`429 Too Many Requests`) on `/api/auth/login` and `/api/hooks/*`, `/api/voicelink/inbound`, `/api/voicelink/webhook`, and enforced strict `CORS_ORIGINS` allowlist in `CORSMiddleware`.
+- Added clinic-scoped `POST /api/clinic/patients/{patient_id}/delete-request` (`clinic_admin` + CSRF) to anonymize patient PII, notes, and call transcripts/summaries, cancel pending jobs, and record `AuditLog`.
+- Documented backup/restore verification and production isolation (`clinicapp.bsgdigitalmedia.com`) in `docs/RUNBOOK.md` (without claiming regulatory certification).
+
 ## 2026-12-15 — M15 Tier 1 / Tier 2, Public API v1, Webhooks & Sheets
 - Added `api_keys` (SHA-256 `key_hash` only; raw key shown once at creation), `outbound_webhooks` (Fernet-encrypted `secret_enc` for `X-DocCRM-Signature` HMAC-SHA256), `outbound_webhook_deliveries`, and `sheet_configs` (Fernet-encrypted `service_account_enc`), never returned by any API.
 - Scoped `/api/v1/*` routes strictly to the authenticated API key's `clinic_id` and enforced `public_api` feature flag.

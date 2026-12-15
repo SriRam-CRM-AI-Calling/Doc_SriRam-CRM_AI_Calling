@@ -1,0 +1,27 @@
+name: Deploy Production
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy via SSH to production EC2
+        if: ${{ secrets.PROD_SSH_HOST != '' }}
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.PROD_SSH_HOST }}
+          username: ${{ secrets.PROD_SSH_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          script: |
+            cd /srv/doc-crm
+            git fetch --tags origin
+            git checkout ${{ github.ref_name }}
+            docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml up --build -d
+            docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml exec -T api alembic -c /srv/doc-crm/backend/alembic.ini upgrade head
+            curl -fsS https://clinicapp.bsgdigitalmedia.com/api/health

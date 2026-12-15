@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.appointments import router as appointments_router
 from app.api.auth import router as auth_router
@@ -20,6 +21,15 @@ from app.api.whatsapp import router as whatsapp_router
 from app.core.auth import signing_key
 from app.core.config import settings
 from app.core.crypto import fernet_key
+from app.core.rate_limit import rate_limit_middleware
+
+if settings.sentry_dsn:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.environment)
+    except ImportError:
+        pass
 
 
 @asynccontextmanager
@@ -30,6 +40,15 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-API-Key"],
+)
+app.middleware("http")(rate_limit_middleware)
 app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(owner_router, prefix="/api")
