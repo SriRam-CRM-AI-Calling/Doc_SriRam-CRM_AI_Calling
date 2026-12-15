@@ -270,6 +270,20 @@ async def book_appointment(
         lead_id=lead.id if lead else None, message_type="appointment_confirmation",
         idempotency_key=f"appointment:{appt.id}:confirmation", appointment_id=appt.id,
     )
+    from app.services.platform_api import enqueue_outbound_event
+
+    await enqueue_outbound_event(
+        db,
+        clinic_id=clinic_id,
+        event_type="appointment.booked",
+        payload={
+            "appointment_id": appt.id,
+            "doctor_id": appt.doctor_id,
+            "patient_id": appt.patient_id,
+            "slot_start": appt.slot_start.isoformat(),
+            "source": appt.source,
+        },
+    )
     return appt
 
 

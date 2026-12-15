@@ -205,6 +205,23 @@ async def process_call_end(
                         phone=decrypt_text(patient.phone_enc),
                         reason=analysis.score_reason,
                     )
+    from app.services.platform_api import enqueue_outbound_event, export_call_to_sheet
+
+    await enqueue_outbound_event(
+        db,
+        clinic_id=call.clinic_id,
+        event_type="call.completed",
+        payload={
+            "call_id": call.id,
+            "direction": call.direction,
+            "call_type": call.call_type,
+            "outcome": call.outcome,
+            "summary": analysis.summary,
+            "extracted": call.extracted,
+            "recording_url": call.recording_key,
+        },
+    )
+    await export_call_to_sheet(db, call=call, summary_text=analysis.summary)
     return call
 
 

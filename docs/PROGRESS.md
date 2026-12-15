@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M14 Wallet and billing
-Status: M14 complete and locally verified on branch `feat/m14-wallet-billing`; M15+ remain pending
+## Current module: M15 Tier 1 / Tier 2, Feature Toggles, Public API v1, Webhooks & Sheets
+Status: M15 complete and locally verified on branch `feat/m15-tiers-public-api`; M16 (Production go-live) remains pending
+
+### M15 implemented
+- Added `clinics.tier_preset`, `clinics.feature_flags`, `api_keys`, `outbound_webhooks`, `outbound_webhook_deliveries`, and `sheet_configs` (`0014_m15_tiers_public_api.py`).
+- Built `backend/app/services/platform_api.py`, `backend/app/api/public_v1.py` (`POST /api/v1/leads`, `POST /api/v1/calls`, `GET /api/v1/calls/{call_id}`), and `backend/app/api/platform_config.py` (owner tier presets `api_only` / `ads_sheet` / `full_crm`, clinic API keys, outbound webhooks, Google Sheets export).
+- Hooked `call.completed` outbound webhook + Sheets export into `post_call.py`, `appointment.booked` outbound webhook into `appointments.py`, and `process_outbound_webhooks` retries into `workers/main.py`.
+- Added `frontend/src/PlatformApiWorkspace.tsx` (`API & webhooks` tab under Clinic Settings).
+- Verified Ruff (`0 remaining`), backend `pytest` (`49 passed, 1 skipped` including `test_platform_api.py`), frontend Vitest (`17 passed`), and `tsc -b && vite build`.
+
+## Previous module: M14 Wallet and billing
+Status: M14 complete and locally verified on branch `feat/m14-wallet-billing` (`1d0f588`)
 
 ### M14 implemented
 - Added `price_plans`, `wallets`, `wallet_ledger`, and `calls.billed_paise` / `calls.provider_cost_paise` (`0013_m14_wallet_billing.py`).

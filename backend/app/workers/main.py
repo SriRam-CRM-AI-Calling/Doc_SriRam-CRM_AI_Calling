@@ -3,6 +3,7 @@ import logging
 
 from app.core.database import SessionFactory
 from app.services.automations import schedule_due_reminders, schedule_visit_followups
+from app.services.platform_api import process_outbound_webhooks
 from app.services.queue_compliance import process_queue_batch
 from app.services.voice_calls import release_stale_calls
 from app.services.whatsapp import process_whatsapp_queue
@@ -18,6 +19,7 @@ async def run_once() -> dict:
         summary = await process_queue_batch(db)
         released = await release_stale_calls(db)
         whatsapp_processed = await process_whatsapp_queue(db)
+        webhooks_res = await process_outbound_webhooks(db)
         await db.commit()
         return {
             **summary,
@@ -25,6 +27,7 @@ async def run_once() -> dict:
             "followups_scheduled": followups,
             "released_stale": released,
             "whatsapp_processed": whatsapp_processed,
+            "webhooks_delivered": webhooks_res["delivered"],
         }
 
 

@@ -12,6 +12,8 @@ from app.api.crm import router as crm_router
 from app.api.health import router as health_router
 from app.api.ingestion import router as ingestion_router
 from app.api.owner import router as owner_router
+from app.api.platform_config import router as platform_config_router
+from app.api.public_v1 import router as public_v1_router
 from app.api.queue import router as queue_router
 from app.api.voice import router as voice_router
 from app.api.whatsapp import router as whatsapp_router
@@ -37,6 +39,8 @@ app.include_router(crm_router, prefix="/api")
 app.include_router(appointments_router, prefix="/api")
 app.include_router(automations_router, prefix="/api")
 app.include_router(billing_router, prefix="/api")
+app.include_router(platform_config_router, prefix="/api")
+app.include_router(public_v1_router, prefix="/api")
 app.include_router(voice_router, prefix="/api")
 app.include_router(queue_router, prefix="/api")
 app.include_router(ingestion_router, prefix="/api")

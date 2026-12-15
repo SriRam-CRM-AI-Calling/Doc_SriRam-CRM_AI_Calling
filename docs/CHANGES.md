@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M15 Tier 1 / Tier 2, Public API v1, Webhooks & Sheets
+- Added `api_keys` (SHA-256 `key_hash` only; raw key shown once at creation), `outbound_webhooks` (Fernet-encrypted `secret_enc` for `X-DocCRM-Signature` HMAC-SHA256), `outbound_webhook_deliveries`, and `sheet_configs` (Fernet-encrypted `service_account_enc`), never returned by any API.
+- Scoped `/api/v1/*` routes strictly to the authenticated API key's `clinic_id` and enforced `public_api` feature flag.
+- Restricted `/api/owner/clinics/{id}/tier` to `platform_owner` with CSRF and `AuditLog`.
+
 ## 2026-12-15 — M14 Wallet and billing
 - Added `price_plans`, `wallets`, and `wallet_ledger` (`0013_m14_wallet_billing.py`) with clinic-scoped `clinic_id` and unique `(clinic_id, idempotency_key)` idempotency constraint.
 - Enforced server-side wallet balance check (`balance_paise > 0`) before dialing in `admit_outbound_call` and `check_dial_compliance`; running calls finish and are debited once per call (`call:{call_id}`) in `bill_call_end`.

@@ -21,6 +21,12 @@ from app.models.crm import (
 )
 from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, User
 from app.models.ingestion import Integration, WebhookEndpoint
+from app.models.platform_api import (
+    ApiKey,
+    OutboundWebhook,
+    OutboundWebhookDelivery,
+    SheetConfig,
+)
 from app.models.queue import CallJob, Campaign, DndNumber
 from app.models.voice_calls import Call, Callback, PhoneNumber
 from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage, WhatsAppTemplate
@@ -28,6 +34,7 @@ from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage, WhatsAppTemplat
 __all__ = [
     "FAQ",
     "AgentTemplate",
+    "ApiKey",
     "Appointment",
     "AuditLog",
     "Branch",
@@ -47,12 +54,15 @@ __all__ = [
     "LeadEvent",
     "Membership",
     "Note",
+    "OutboundWebhook",
+    "OutboundWebhookDelivery",
     "Patient",
     "PhoneNumber",
     "PricePlan",
     "RefreshSession",
     "ScheduleException",
     "Service",
+    "SheetConfig",
     "Tag",
     "User",
     "Wallet",

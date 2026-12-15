@@ -219,3 +219,14 @@ test("clinic_admin can open Wallet & billing tab and see balance", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Wallet & billing" }));
   expect(await screen.findByText(/₹94\.00 \(10 min\)/)).toBeInTheDocument();
 });
+
+test("clinic_admin can open API & webhooks tab", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "admin@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "clinic_admin" }));
+    return Promise.resolve(response({ items: [], configured: false }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "API & webhooks" }));
+  expect(await screen.findByRole("heading", { name: "Public API keys (v1)" })).toBeInTheDocument();
+});
