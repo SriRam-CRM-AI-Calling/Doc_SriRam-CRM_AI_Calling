@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.appointments import router as appointments_router
 from app.api.auth import router as auth_router
 from app.api.clinic import router as clinic_router
 from app.api.clinic_setup import router as clinic_setup_router
@@ -27,3 +28,4 @@ app.include_router(owner_router, prefix="/api")
 app.include_router(clinic_router, prefix="/api")
 app.include_router(clinic_setup_router, prefix="/api")
 app.include_router(crm_router, prefix="/api")
+app.include_router(appointments_router, prefix="/api")

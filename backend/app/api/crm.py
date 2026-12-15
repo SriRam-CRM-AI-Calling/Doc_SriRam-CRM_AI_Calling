@@ -12,6 +12,7 @@ from app.core.auth import require_csrf
 from app.core.crypto import decrypt_text, encrypt_text, normalize_indian_phone, phone_lookup_hash
 from app.core.database import get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
+from app.models.appointments import Appointment
 from app.models.crm import ColumnMapping, ImportJob, Lead, LeadEvent, Note, Patient, Tag
 from app.services.clinic_import import parse_tabular_with_headers
 from app.services.crm import serialize_lead, serialize_patient, upsert_patient_and_lead
@@ -330,6 +331,13 @@ async def get_patient_profile(patient_id: str, identity: CurrentIdentity, db: Db
             .order_by(Note.created_at.desc())
         )
     ).scalars()
+    appts = (
+        await db.execute(
+            select(Appointment)
+            .where(Appointment.patient_id == patient.id, Appointment.clinic_id == clinic.id)
+            .order_by(Appointment.slot_start.desc())
+        )
+    ).scalars()
     return {
         "patient": serialize_patient(patient),
         "leads": [serialize_lead(lead, patient) for lead in leads],
@@ -341,7 +349,16 @@ async def get_patient_profile(patient_id: str, identity: CurrentIdentity, db: Db
             }
             for n in notes
         ],
-        "appointments": [],
+        "appointments": [
+            {
+                "id": a.id,
+                "doctor_id": a.doctor_id,
+                "slot_start": a.slot_start.isoformat(),
+                "status": a.status,
+                "source": a.source,
+            }
+            for a in appts
+        ],
         "calls": [],
     }
 

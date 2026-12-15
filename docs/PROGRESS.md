@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M3 Patient and lead CRM
-Status: M3 complete and verified on branch `feat/m3-patient-lead-crm`; private GitHub push and M4 remain pending
+## Current module: M4 Appointments and calendar
+Status: M4 complete and verified on branch `feat/m4-appointments`; private GitHub push and M5/M6+ remain pending
+
+### M4 implemented
+- Added `appointments` table and migration `0005_m4_appointments.py` with partial unique index `uq_active_doctor_slot` preventing double-booking on active slots while allowing rebooking after cancellation.
+- Added pure, tested slot/appointment service functions (`backend/app/services/appointments.py`): `find_slots`, `book_appointment`, `reschedule_appointment`, `cancel_appointment`, `mark_visited`, `mark_no_show`, `register_walk_in`.
+- Added clinic-scoped APIs (`backend/app/api/appointments.py`) and populated `appointments` on `GET /api/clinic/patients/{patient_id}` (`backend/app/api/crm.py`).
+- Added frontend day/week calendar (`frontend/src/CalendarWorkspace.tsx`) with click-to-book, drag-to-reschedule, appointment drawer, and walk-in registration.
+- Verified PostgreSQL migration (`0005_m4_appointments`) + `alembic check` (no drift), backend `pytest` (22 passed, 1 legacy skip), Ruff (`All checks passed!`), frontend Vitest (11 passed), Vite production build, and rebuilt Compose smoke checks.
+
+## Previous module: M3 Patient and lead CRM
+Status: Complete and verified on `feat/m3-patient-lead-crm` (`8fed497`)
 
 ### M3 implemented
 - Added Fernet encryption at rest (`backend/app/core/crypto.py`) for patient name, phone, and medical/staff notes, keyed HMAC-SHA256 phone lookup hash, and Indian E.164 (`+91`) phone normalization.

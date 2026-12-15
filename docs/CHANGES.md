@@ -1,5 +1,9 @@
 # Changes and Security Impact
 
+## 2026-12-14 — M4 Appointments and calendar
+- Added `appointments` table with `clinic_id` filtering, doctor row locking (`FOR UPDATE`), and partial unique index `uq_active_doctor_slot` preventing double-booking of active slots.
+- Enforced `clinic_admin`/`receptionist` + CSRF checks on appointment booking, rescheduling, cancellation, visited/no-show, and walk-in mutations; `doctor` has read-only access and cross-clinic requests return 404.
+
 ## 2026-12-14 — M3 Patient and lead CRM
 - Added Fernet encryption at rest for `patients.name_enc`, `patients.phone_enc`, and `notes.content_enc`, plus a keyed HMAC-SHA256 `phone_hash` for clinic-scoped lookup and deduplication. Production requires `ENCRYPTION_KEY` at startup.
 - Enforced `clinic_id` filtering on all `patients`, `leads`, `lead_events`, `tags`, `notes`, `column_mappings`, and `import_jobs` queries; cross-clinic access is tested to return 404.

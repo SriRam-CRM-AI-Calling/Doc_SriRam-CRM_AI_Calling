@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Clinic, type Role, type Session, type User } from "./api";
+import { CalendarWorkspace } from "./CalendarWorkspace";
 import { ClinicSetupWizard } from "./ClinicSetupWizard";
 import { CrmWorkspace } from "./CrmWorkspace";
 
@@ -188,7 +189,7 @@ function roleLabel(role: Role) {
 
 function Workspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
   const owner = session.role === "platform_owner";
-  const [section, setSection] = useState<"dashboard" | "leads" | "patients" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
+  const [section, setSection] = useState<"dashboard" | "leads" | "patients" | "appointments" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
   const [settingsTab, setSettingsTab] = useState<"team" | "wizard">("team");
   const [logoutError, setLogoutError] = useState("");
   return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">+</span><div><strong>Doctor CRM</strong><small>AI CALLING</small></div></div>
@@ -197,14 +198,15 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => Pr
         <button className={section === "dashboard" ? "nav-link selected" : "nav-link"} onClick={() => setSection("dashboard")}>Dashboard</button>
         <button className={section === "leads" ? "nav-link selected" : "nav-link"} onClick={() => setSection("leads")}>Leads</button>
         <button className={section === "patients" ? "nav-link selected" : "nav-link"} onClick={() => setSection("patients")}>Patients</button>
-        {(["Appointments", "Calls"] as const).map((label) => <button key={label} className="nav-link" disabled title="Coming soon">{label}</button>)}
+        <button className={section === "appointments" ? "nav-link selected" : "nav-link"} onClick={() => setSection("appointments")}>Appointments</button>
+        <button className="nav-link" disabled title="Coming soon">Calls</button>
         <button className={section === "settings" ? "nav-link selected" : "nav-link"} disabled={session.role !== "clinic_admin"} title={session.role === "clinic_admin" ? undefined : "Coming soon"} onClick={() => setSection("settings")}>Settings</button>
       </>}
       {owner && <button className="nav-link selected">Clinics</button>}
     </nav><div className="sidebar-bottom"><span className="role-chip">{roleLabel(session.role)}</span><small>{session.user.email}</small></div></aside>
     <div className="main-column"><header className="topbar"><div><span className="eyebrow">{owner ? "OWNER CONSOLE" : "CLINIC WORKSPACE"}</span><h1>{owner ? "Platform overview" : session.clinic?.name ?? "Clinic workspace"}</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
       {logoutError && <ErrorMessage message={logoutError} />}
-      {owner ? <OwnerConsole /> : section === "leads" || section === "patients" ? <CrmWorkspace role={session.role} initialTab={section} /> : session.role === "clinic_admin" && section === "settings" ? <>
+      {owner ? <OwnerConsole /> : section === "appointments" ? <CalendarWorkspace role={session.role} /> : section === "leads" || section === "patients" ? <CrmWorkspace role={session.role} initialTab={section} /> : session.role === "clinic_admin" && section === "settings" ? <>
         <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button></div>
         {settingsTab === "team" ? <ClinicUsers /> : <ClinicSetupWizard />}
       </> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><div className="card empty-state">Your clinic workspace is ready. More tools will appear here as they become available.</div></section>}

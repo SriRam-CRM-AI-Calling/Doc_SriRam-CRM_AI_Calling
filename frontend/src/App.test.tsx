@@ -38,10 +38,8 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   for (const label of ["Dashboard", "Leads", "Patients", "Appointments", "Calls", "Settings"]) {
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
   }
-  for (const label of ["Appointments", "Calls"]) {
-    expect(screen.getByRole("button", { name: label })).toBeDisabled();
-  }
-  for (const label of ["Leads", "Patients"]) {
+  expect(screen.getByRole("button", { name: "Calls" })).toBeDisabled();
+  for (const label of ["Leads", "Patients", "Appointments"]) {
     expect(screen.getByRole("button", { name: label })).toBeEnabled();
   }
   if (role !== "clinic_admin") expect(screen.getByRole("button", { name: "Settings" })).toBeDisabled();
@@ -129,4 +127,18 @@ test("receptionist can open Leads workspace and view leads table", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Leads" }));
   expect(await screen.findByText("Aarav Sharma")).toBeInTheDocument();
   expect(screen.getByText("+919876543210")).toBeInTheDocument();
+});
+
+test("receptionist can open Appointments calendar and see available slots", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.endsWith("/api/clinic/doctors")) return Promise.resolve(response({ items: [{ id: "d1", name: "Dr. Mehta", specialty: "Dental" }] }));
+    if (url.includes("/api/clinic/slots")) return Promise.resolve(response({ items: [{ doctor_id: "d1", branch_id: null, slot_start: "2026-12-21T04:30:00+00:00", slot_end: "2026-12-21T05:00:00+00:00", local_time: "2026-12-21 10:00" }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Appointments" }));
+  expect(await screen.findByRole("heading", { name: "Calendar" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "2026-12-21 10:00" })).toBeInTheDocument();
 });

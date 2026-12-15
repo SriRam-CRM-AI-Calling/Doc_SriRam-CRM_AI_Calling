@@ -1,3 +1,4 @@
+from app.models.appointments import Appointment
 from app.models.clinic_setup import (
     FAQ,
     AgentTemplate,
@@ -22,6 +23,7 @@ from app.models.identity import AuditLog, Clinic, Membership, RefreshSession, Us
 __all__ = [
     "FAQ",
     "AgentTemplate",
+    "Appointment",
     "AuditLog",
     "Branch",
     "Clinic",
