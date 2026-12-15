@@ -55,8 +55,12 @@ async def has_sufficient_balance(db: AsyncSession, clinic_id: str) -> bool:
         await db.execute(select(Wallet).where(Wallet.clinic_id == clinic_id))
     ).scalar_one_or_none()
     if wallet is None:
-        return True
-    return wallet.balance_paise > 0
+        return False
+    plan = (
+        await db.get(PricePlan, wallet.price_plan_id) if wallet.price_plan_id else None
+    ) or await ensure_default_plan(db)
+    min_reserve = max(1, plan.per_second_paise * 60)
+    return wallet.balance_paise >= min_reserve
 
 
 async def credit_wallet(
@@ -75,6 +79,9 @@ async def credit_wallet(
         raise ValueError("entry_type must be credit or adjustment")
 
     wallet, _ = await ensure_wallet(db, clinic_id)
+    wallet = (
+        await db.execute(select(Wallet).where(Wallet.id == wallet.id).with_for_update())
+    ).scalar_one()
     idem = idempotency_key or f"{entry_type}:{new_id()}"
     existing = (
         await db.execute(
@@ -129,6 +136,9 @@ async def bill_call_end(db: AsyncSession, *, call_id: str) -> WalletLedger | Non
         return None
 
     wallet, plan = await ensure_wallet(db, call.clinic_id)
+    wallet = (
+        await db.execute(select(Wallet).where(Wallet.id == wallet.id).with_for_update())
+    ).scalar_one()
     charge = seconds * plan.per_second_paise
     provider_cost = seconds * plan.provider_cost_per_second_paise
     now = datetime.now(UTC)

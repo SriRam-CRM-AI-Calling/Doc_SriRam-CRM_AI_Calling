@@ -8,6 +8,7 @@ from app.core.database import get_session
 from app.core.rate_limit import rate_limiter
 from app.main import app
 from app.models.base import Base
+from app.models.billing import Wallet
 from app.models.crm import Note, Patient
 from app.models.identity import AuditLog, Clinic, Membership, User
 from app.models.queue import CallJob
@@ -48,6 +49,7 @@ def _setup_db(tmp_path, name: str):
                     outbound_enabled=True,
                 )
             )
+            db.add(Wallet(clinic_id=ca.id, balance_paise=100_000))
             p1, l1, _ = await upsert_patient_and_lead(
                 db,
                 clinic_id=ca.id,

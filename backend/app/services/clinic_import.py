@@ -35,11 +35,16 @@ def _parse_csv(raw: bytes) -> list[ParsedRow]:
     except UnicodeDecodeError as exc:
         raise ValueError("CSV must be UTF-8 encoded") from exc
     reader = csv.reader(io.StringIO(text))
-    rows = list(reader)
-    if not rows:
+    header_row = next(reader, None)
+    if header_row is None:
         return []
-    headers = _normalize_headers(rows[0])
-    return _collect_rows(headers, rows[1:])
+    headers = _normalize_headers(header_row)
+    data_rows: list[list[str]] = []
+    for row in reader:
+        if len(data_rows) >= MAX_UPLOAD_ROWS:
+            raise ValueError(f"Upload exceeds {MAX_UPLOAD_ROWS} row limit")
+        data_rows.append(row)
+    return _collect_rows(headers, data_rows)
 
 
 def _parse_xlsx(raw: bytes) -> list[ParsedRow]:
@@ -48,13 +53,18 @@ def _parse_xlsx(raw: bytes) -> list[ParsedRow]:
         ws = wb.active
         if ws is None:
             return []
-        all_rows = list(ws.iter_rows(values_only=True))
+        row_iter = ws.iter_rows(values_only=True)
+        header_row = next(row_iter, None)
+        if header_row is None:
+            return []
+        headers = _normalize_headers(["" if v is None else str(v) for v in header_row])
+        str_rows: list[list[str]] = []
+        for row in row_iter:
+            if len(str_rows) >= MAX_UPLOAD_ROWS:
+                raise ValueError(f"Upload exceeds {MAX_UPLOAD_ROWS} row limit")
+            str_rows.append(["" if v is None else str(v) for v in row])
     finally:
         wb.close()
-    if not all_rows:
-        return []
-    headers = _normalize_headers(["" if v is None else str(v) for v in all_rows[0]])
-    str_rows = [["" if v is None else str(v) for v in row] for row in all_rows[1:]]
     return _collect_rows(headers, str_rows)
 
 

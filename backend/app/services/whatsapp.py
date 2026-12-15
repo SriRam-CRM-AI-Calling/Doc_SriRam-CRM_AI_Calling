@@ -105,12 +105,30 @@ async def dispatch_one(db: AsyncSession, message_id: str, *, clinic_id: str) -> 
     for key in template.variables:
         if key == "map_link":
             value = (settings.settings_json if settings else {}).get("map_link", "")
-        elif key == "slot_start" and row.appointment_id:
+        elif key == "review_link":
+            value = (settings.settings_json if settings else {}).get("review_link", "")
+        elif key in ("slot_start", "doctor_name") and row.appointment_id:
             from app.models.appointments import Appointment
+            from app.models.clinic_setup import Doctor
+
             appointment = (await db.execute(select(Appointment).where(
                 Appointment.id == row.appointment_id, Appointment.clinic_id == row.clinic_id
             ))).scalar_one_or_none()
-            value = (appointment.slot_start if appointment.slot_start.tzinfo else appointment.slot_start.replace(tzinfo=UTC)).astimezone(IST).strftime("%d %b %Y, %I:%M %p IST") if appointment else ""
+            if key == "slot_start":
+                value = (appointment.slot_start if appointment.slot_start.tzinfo else appointment.slot_start.replace(tzinfo=UTC)).astimezone(IST).strftime("%d %b %Y, %I:%M %p IST") if appointment else ""
+            else:
+                doc = await db.get(Doctor, appointment.doctor_id) if appointment else None
+                value = doc.name if doc else ""
+        elif key in ("delay_minutes", "new_suggested_time") and row.appointment_id:
+            from app.models.queue import CallJob
+
+            delay_job = (await db.execute(select(CallJob).where(
+                CallJob.clinic_id == row.clinic_id,
+                CallJob.appointment_id == row.appointment_id,
+                CallJob.job_type == "delay",
+            ).order_by(CallJob.created_at.desc()).limit(1))).scalar_one_or_none()
+            payload = (delay_job.payload_json or {}) if delay_job else {}
+            value = str(payload.get(key) or "")
         else:
             value = ""
         if not value:

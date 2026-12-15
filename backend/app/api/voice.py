@@ -1,7 +1,16 @@
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +42,7 @@ from app.services.voice_calls import (
     load_call_transcript,
     verify_hook_signature,
     verify_inbound_hook_signature,
+    verify_voicelink_raw_signature,
 )
 from app.voice.media_bridge import CallMediaBridge
 
@@ -295,14 +305,40 @@ async def update_callback(
     return {"id": cb.id, "status": cb.status}
 
 
+async def _verify_voicelink_hook(
+    request: Request, *, target_id: str, hook_key: str | None, is_inbound: bool
+) -> None:
+    from app.core.config import settings
+
+    raw_sig = request.headers.get("X-VoiceLink-Signature")
+    raw_ts = request.headers.get("X-VoiceLink-Timestamp")
+    event_id = request.headers.get("X-VoiceLink-Event-Id")
+    if raw_sig or raw_ts:
+        raw_body = await request.body()
+        if not verify_voicelink_raw_signature(
+            raw_body=raw_body, signature=raw_sig, timestamp=raw_ts, event_id=event_id
+        ):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid raw webhook signature")
+        return
+    if settings.environment.lower() == "production":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Signed VoiceLink headers required")
+    ok = (
+        verify_inbound_hook_signature(target_id, hook_key)
+        if is_inbound
+        else verify_hook_signature(target_id, hook_key)
+    )
+    if not ok:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid webhook signature")
+
+
 @router.post("/voicelink/inbound")
 async def voicelink_inbound(
+    request: Request,
     body: InboundCallBody,
     db: Db,
-    hook_key: Annotated[str, Query(min_length=16)],
+    hook_key: Annotated[str | None, Query(min_length=16)] = None,
 ) -> dict:
-    if not verify_inbound_hook_signature(body.did, hook_key):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid inbound signature")
+    await _verify_voicelink_hook(request, target_id=body.did, hook_key=hook_key, is_inbound=True)
     try:
         res = await handle_inbound_call(
             db,
@@ -322,12 +358,12 @@ async def voicelink_inbound(
 
 @router.post("/voicelink/webhook")
 async def voicelink_webhook(
+    request: Request,
     body: WebhookBody,
     db: Db,
-    hook_key: Annotated[str, Query(min_length=16)],
+    hook_key: Annotated[str | None, Query(min_length=16)] = None,
 ) -> dict:
-    if not verify_hook_signature(body.call_id, hook_key):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid webhook signature")
+    await _verify_voicelink_hook(request, target_id=body.call_id, hook_key=hook_key, is_inbound=False)
     call = await apply_webhook_status(
         db,
         call_id=body.call_id,

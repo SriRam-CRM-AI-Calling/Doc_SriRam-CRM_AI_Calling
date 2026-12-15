@@ -40,6 +40,47 @@ def verify_inbound_hook_signature(did: str, provided: str | None) -> bool:
     return hmac.compare_digest(inbound_hook_signature(did), provided)
 
 
+_SEEN_WEBHOOK_EVENTS: dict[str, float] = {}
+
+
+def verify_voicelink_raw_signature(
+    *,
+    raw_body: bytes,
+    signature: str | None,
+    timestamp: str | None,
+    event_id: str | None = None,
+    max_skew_sec: int = 300,
+) -> bool:
+    import time
+
+    if not signature or not timestamp:
+        return False
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False
+    now_ts = int(time.time())
+    if abs(now_ts - ts) > max_skew_sec:
+        return False
+    if event_id:
+        expired = [k for k, exp in _SEEN_WEBHOOK_EVENTS.items() if exp < now_ts]
+        for k in expired:
+            _SEEN_WEBHOOK_EVENTS.pop(k, None)
+        if event_id in _SEEN_WEBHOOK_EVENTS:
+            return False
+    from app.core.config import settings
+
+    secret = settings.VOICELINK_API_TOKEN or signing_key()
+    signed_payload = f"{timestamp}.".encode() + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+    provided = signature.removeprefix("sha256=")
+    if not hmac.compare_digest(expected, provided.strip().lower()):
+        return False
+    if event_id:
+        _SEEN_WEBHOOK_EVENTS[event_id] = now_ts + max_skew_sec
+    return True
+
+
 def recording_s3_key(clinic_id: str, call_id: str, now: datetime | None = None) -> str:
     dt = now or datetime.now(UTC)
     return f"{clinic_id}/{dt.year:04d}/{dt.month:02d}/{call_id}.wav"
@@ -221,7 +262,7 @@ def load_call_transcript(call: Call) -> list[dict]:
 
 
 class VoicePipelineSession:
-    """Healthcare-only voice pipeline session bound to CallMediaBridge."""
+    """Healthcare-only two-way voice pipeline session bound to CallMediaBridge."""
 
     def __init__(
         self,
@@ -229,26 +270,40 @@ class VoicePipelineSession:
         system_prompt: str,
         tool_definitions: list[dict],
         tool_executor: Callable[[str, dict], Awaitable[dict]],
+        on_caller_audio: Callable[[bytes], Awaitable[bytes | None]] | None = None,
     ) -> None:
         self.system_prompt = system_prompt
         self.tool_definitions = tool_definitions
         self.tool_executor = tool_executor
+        self.on_caller_audio = on_caller_audio
         self.bridge = None
         self.closed = False
         self.caller_audio_bytes = 0
+        self.agent_audio_bytes = 0
 
     def attach_bridge(self, bridge) -> None:
         self.bridge = bridge
         bridge.pipeline = self
         bridge.pipeline_ready.set()
 
+    async def deliver_agent_audio(self, ulaw_audio: bytes) -> None:
+        if self.closed or not ulaw_audio or self.bridge is None:
+            return
+        self.agent_audio_bytes += len(ulaw_audio)
+        await self.bridge.send_audio(ulaw_audio)
+
     async def send_caller_audio(self, audio: bytes) -> None:
         if self.closed or not audio:
             return
         self.caller_audio_bytes += len(audio)
+        if self.on_caller_audio is not None:
+            reply_audio = await self.on_caller_audio(audio)
+            if reply_audio:
+                await self.deliver_agent_audio(reply_audio)
 
     async def execute_tool(self, name: str, args: dict) -> dict:
         return await self.tool_executor(name, args)
 
     async def close(self) -> None:
         self.closed = True
+        self.bridge = None

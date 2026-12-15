@@ -1,7 +1,7 @@
 # Project Progress
 
-## Current branch: M5–M10 Review Remediation (`fix/m5-m10-review-remediation`)
-Status: All 15 confirmed static-review findings fixed and locally verified (`53 passed, 1 skipped`, `alembic check` clean)
+## Current branch: M0–M16 Audit Remediation (`fix/m5-m10-review-remediation`)
+Status: All confirmed static-review findings across M0–M4, M5–M10 (including remaining blockers), and M11–M16 fixed and locally verified (`55 passed, 1 skipped` backend pytest, `17 passed` Vitest, `tsc -b && vite build` clean, Ruff clean, `alembic check` clean at `0015_m16_security_remediation (head)`, Compose `/api/health` 200 and frontend 200). Live VoiceLink, Meta, and Google Sheets network calls remain unverified until production/staging credentials are supplied.
 
 ### Remediated (M5–M10 review)
 - **Security (#1–#4)**: Enforced `verify_inbound_hook_signature` on inbound WebSocket `/api/voicelink/stream` (`voice.py`); enforced raw-body `X-Hub-Signature-256` HMAC + 256 KB limit on `/api/hooks/meta/webhook` (`api/ingestion.py`); encrypted `calls.tool_logs_enc` and `calls.extracted_enc` (`0015_m16_security_remediation.py`, `healthcare_tools.py`, `post_call.py`); moved Meta Graph `page_token` to `Authorization: Bearer` header with `allow_redirects=False` (`services/ingestion.py`).

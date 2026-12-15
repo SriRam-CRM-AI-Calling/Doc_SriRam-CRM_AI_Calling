@@ -6,17 +6,19 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import settings
 
-_DEV_FERNET_KEY = Fernet.generate_key()
+# Stable dev-only Fernet key so local restarts can still decrypt dev DB records.
+# Staging/production MUST set ENCRYPTION_KEY (checked below).
+_DEV_FERNET_KEY = b"ZGV2LW9ubHktZG9jLWNybS1mZXJuZXQta2V5LTAwMDE="
 _PHONE_CLEAN_RE = re.compile(r"[\s\-().]+")
 _INDIAN_MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
 
 
 def fernet_key() -> bytes:
-    if settings.encryption_key is not None:
+    if settings.encryption_key is not None and settings.encryption_key.get_secret_value().strip():
         raw = settings.encryption_key.get_secret_value().encode()
         Fernet(raw)  # Validate base64 32-byte Fernet key format.
         return raw
-    if settings.environment != "development":
+    if settings.environment.lower() != "development":
         raise RuntimeError("ENCRYPTION_KEY is required outside development")
     return _DEV_FERNET_KEY
 

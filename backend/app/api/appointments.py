@@ -157,6 +157,8 @@ async def cancel(appointment_id: str, identity: CurrentIdentity, db: Db) -> dict
         await db.commit()
     except NotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return serialize_appointment(appt)
 
 
@@ -171,6 +173,8 @@ async def visited(appointment_id: str, identity: CurrentIdentity, db: Db) -> dic
         await db.commit()
     except NotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return serialize_appointment(appt)
 
 
@@ -183,6 +187,8 @@ async def no_show(appointment_id: str, identity: CurrentIdentity, db: Db) -> dic
         await db.commit()
     except NotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return serialize_appointment(appt)
 
 

@@ -282,44 +282,56 @@ async def receive_meta_webhook(request: Request, db: Db) -> dict:
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON") from exc
 
-    secrets_to_try: list[str] = []
-    if settings.meta_app_secret and settings.meta_app_secret.get_secret_value():
-        secrets_to_try.append(settings.meta_app_secret.get_secret_value())
-
-    page_ids = {
-        str(entry.get("id") or "")
-        for entry in (payload.get("entry") or [])
-        if entry.get("id")
-    }
-    if page_ids:
-        integs = (
-            await db.execute(
-                select(Integration).where(
-                    Integration.provider == "meta",
-                    Integration.active.is_(True),
-                    Integration.external_id.in_(page_ids),
-                )
-            )
-        ).scalars()
-        for integ in integs:
-            wa_cfg = (
-                await db.execute(
-                    select(WhatsAppConfig).where(WhatsAppConfig.clinic_id == integ.clinic_id)
-                )
-            ).scalar_one_or_none()
-            if wa_cfg is not None and wa_cfg.app_secret_enc:
-                secrets_to_try.append(decrypt_text(wa_cfg.app_secret_enc))
-
-    if not any(
-        hmac.compare_digest(
-            hmac.new(sec.encode("utf-8"), raw_body, hashlib.sha256).hexdigest(),
+    global_secret = (
+        settings.meta_app_secret.get_secret_value()
+        if settings.meta_app_secret and settings.meta_app_secret.get_secret_value()
+        else None
+    )
+    global_match = bool(
+        global_secret
+        and hmac.compare_digest(
+            hmac.new(global_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest(),
             provided_sig,
         )
-        for sec in secrets_to_try
-    ):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid Meta webhook signature")
+    )
 
-    count = await process_meta_webhook_payload(db, payload)
+    entries = list(payload.get("entry") or [])
+    if global_match:
+        authorized_entries = entries
+    else:
+        authorized_entries = []
+        page_ids = {str(entry.get("id") or "") for entry in entries if entry.get("id")}
+        matching_pages: set[str] = set()
+        if page_ids:
+            integs = (
+                await db.execute(
+                    select(Integration).where(
+                        Integration.provider == "meta",
+                        Integration.active.is_(True),
+                        Integration.external_id.in_(page_ids),
+                    )
+                )
+            ).scalars()
+            for integ in integs:
+                wa_cfg = (
+                    await db.execute(
+                        select(WhatsAppConfig).where(WhatsAppConfig.clinic_id == integ.clinic_id)
+                    )
+                ).scalar_one_or_none()
+                if wa_cfg is not None and wa_cfg.app_secret_enc:
+                    sec = decrypt_text(wa_cfg.app_secret_enc)
+                    if hmac.compare_digest(
+                        hmac.new(sec.encode("utf-8"), raw_body, hashlib.sha256).hexdigest(),
+                        provided_sig,
+                    ) and integ.external_id:
+                        matching_pages.add(integ.external_id)
+        authorized_entries = [
+            entry for entry in entries if str(entry.get("id") or "") in matching_pages
+        ]
+        if not authorized_entries:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid Meta webhook signature")
+
+    count = await process_meta_webhook_payload(db, {**payload, "entry": authorized_entries})
     await db.commit()
     return {"ok": True, "ingested": count}
 

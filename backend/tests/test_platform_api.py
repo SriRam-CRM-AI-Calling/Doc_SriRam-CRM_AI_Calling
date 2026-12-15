@@ -5,6 +5,7 @@ from app.core.auth import hash_password
 from app.core.database import get_session
 from app.main import app
 from app.models.base import Base
+from app.models.billing import Wallet
 from app.models.identity import Clinic, Membership, User
 from app.models.voice_calls import Call, PhoneNumber
 from app.services.platform_api import (
@@ -52,6 +53,7 @@ def _setup_db(tmp_path, name: str):
                     outbound_enabled=True,
                 )
             )
+            db.add(Wallet(clinic_id=ca.id, balance_paise=100_000))
             await db.commit()
             return ca.id, cb.id
 
@@ -146,7 +148,14 @@ def test_tier_presets_api_keys_public_v1_and_isolation(tmp_path):
         asyncio.run(engine.dispose())
 
 
-def test_outbound_webhooks_hmac_retries_and_sheets_export(tmp_path):
+def test_outbound_webhooks_hmac_retries_and_sheets_export(tmp_path, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+    )
     engine, sessions, (ca_id, _cb_id) = _setup_db(tmp_path, "m15_hooks.db")
 
     async def override_db():
@@ -174,7 +183,7 @@ def test_outbound_webhooks_hmac_retries_and_sheets_export(tmp_path):
                 json={
                     "spreadsheet_id": "sheet-123",
                     "sheet_name": "Calls",
-                    "service_account_json": '{"client_email":"svc@example.com"}',
+                    "service_account_json": '{"client_email":"svc@example.com","private_key":"test-key"}',
                     "active": True,
                 },
                 headers=headers_a,

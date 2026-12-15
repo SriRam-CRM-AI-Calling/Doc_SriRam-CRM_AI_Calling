@@ -49,6 +49,9 @@ def m9_env(tmp_path):
             db.add_all([clinic_a, clinic_b, owner, admin_a, admin_b])
             await db.flush()
             await seed_clinic_defaults(db, clinic_a.id)
+            from app.models.billing import Wallet
+
+            db.add(Wallet(clinic_id=clinic_a.id, balance_paise=100_000))
             db.add_all(
                 [
                     Membership(user_id=admin_a.id, clinic_id=clinic_a.id, role="clinic_admin"),

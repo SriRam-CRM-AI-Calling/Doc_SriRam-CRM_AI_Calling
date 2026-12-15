@@ -28,8 +28,8 @@ if settings.sentry_dsn:
         import sentry_sdk
 
         sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.environment)
-    except ImportError:
-        pass
+    except ImportError as exc:
+        raise RuntimeError("SENTRY_DSN is set but sentry-sdk is not installed") from exc
 
 
 @asynccontextmanager

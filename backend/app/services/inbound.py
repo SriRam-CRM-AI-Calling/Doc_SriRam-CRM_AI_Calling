@@ -99,6 +99,22 @@ async def schedule_missed_inbound_callback(
 ) -> tuple[CallJob, Callback]:
     now = now_utc or datetime.now(UTC)
     due_at = now + timedelta(minutes=5)
+    idem = f"missed_inbound:{call_id}" if call_id else None
+    if call_id:
+        existing_cb = (
+            await db.execute(
+                select(Callback).where(Callback.clinic_id == clinic_id, Callback.call_id == call_id)
+            )
+        ).scalar_one_or_none()
+        existing_job = (
+            await db.execute(
+                select(CallJob).where(
+                    CallJob.clinic_id == clinic_id, CallJob.idempotency_key == idem
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_cb is not None and existing_job is not None:
+            return existing_job, existing_cb
     job = CallJob(
         clinic_id=clinic_id,
         lead_id=lead_id,
@@ -107,6 +123,7 @@ async def schedule_missed_inbound_callback(
         status="pending",
         run_after=due_at,
         call_id=call_id,
+        idempotency_key=idem,
     )
     cb = Callback(
         clinic_id=clinic_id,

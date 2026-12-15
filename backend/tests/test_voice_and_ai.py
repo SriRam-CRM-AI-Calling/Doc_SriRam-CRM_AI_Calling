@@ -9,6 +9,7 @@ from app.core.auth import hash_password
 from app.core.database import get_session
 from app.main import app
 from app.models.base import Base
+from app.models.billing import Wallet
 from app.models.clinic_setup import FAQ, Branch, Doctor, DoctorSchedule, Service
 from app.models.identity import Clinic, Membership, User
 from app.models.voice_calls import Call
@@ -51,6 +52,8 @@ def voice_env(tmp_path):
             await db.flush()
             await seed_clinic_defaults(db, clinic_a.id)
             await seed_clinic_defaults(db, clinic_b.id)
+            db.add(Wallet(clinic_id=clinic_a.id, balance_paise=100_000))
+            db.add(Wallet(clinic_id=clinic_b.id, balance_paise=100_000))
             db.add_all(
                 [
                     Membership(user_id=admin_a.id, clinic_id=clinic_a.id, role="clinic_admin"),

@@ -24,4 +24,6 @@ jobs:
             git checkout ${{ github.ref_name }}
             docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml up --build -d
             docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml exec -T api alembic -c /srv/doc-crm/backend/alembic.ini upgrade head
-            curl -fsS https://clinicapp.bsgdigitalmedia.com/api/health
+            if [ -n "${{ vars.PROD_HEALTH_URL }}" ]; then
+              curl -fsS "${{ vars.PROD_HEALTH_URL }}"
+            fi

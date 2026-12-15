@@ -1,9 +1,12 @@
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
+import socket
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 import aiohttp
 from app.core.crypto import decrypt_text
@@ -174,10 +177,37 @@ async def enqueue_outbound_event(
     return queued
 
 
+def validate_outbound_webhook_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("Outbound webhook URL must use https:// with a valid hostname")
+    host = parsed.hostname
+    try:
+        ip_objs = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise ValueError("Webhook hostname could not be resolved") from exc
+        ip_objs = [ipaddress.ip_address(info[4][0]) for info in infos]
+    for ip in ip_objs:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            raise ValueError("Webhook destination resolves to a disallowed private or local IP")
+    return url.strip()
+
+
 async def _default_http_post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, str]:
+    validate_outbound_webhook_url(url)
     timeout = aiohttp.ClientTimeout(total=10)
     async with aiohttp.ClientSession(timeout=timeout) as session, session.post(
-        url, data=body, headers=headers
+        url, data=body, headers=headers, allow_redirects=False
     ) as resp:
         text = await resp.text()
         return resp.status, text[:200]
@@ -247,6 +277,67 @@ async def process_outbound_webhooks(
     return {"claimed": len(deliveries), "delivered": delivered, "retried": retried, "failed": failed}
 
 
+async def _append_google_sheet_row(
+    spreadsheet_id: str, sheet_name: str, creds: dict, row_values: list[str]
+) -> bool:
+    import base64
+    import time as _time
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    client_email = creds.get("client_email")
+    private_key_pem = creds.get("private_key")
+    token_uri = creds.get("token_uri") or "https://oauth2.googleapis.com/token"
+    if not client_email or not private_key_pem:
+        return False
+
+    now = int(_time.time())
+    b64 = lambda data: base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+    header = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode("utf-8"))
+    claims = b64(
+        json.dumps(
+            {
+                "iss": client_email,
+                "scope": "https://www.googleapis.com/auth/spreadsheets",
+                "aud": token_uri,
+                "exp": now + 3600,
+                "iat": now,
+            }
+        ).encode("utf-8")
+    )
+    signing_input = f"{header}.{claims}".encode("ascii")
+    key = serialization.load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    sig = key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())  # type: ignore[union-attr]
+    assertion = f"{header}.{claims}.{b64(sig)}"
+
+    timeout = aiohttp.ClientTimeout(total=10)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(
+            token_uri,
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": assertion,
+            },
+        ) as tok_resp:
+            if tok_resp.status != 200:
+                return False
+            token_data = await tok_resp.json()
+            access_token = token_data.get("access_token")
+            if not access_token:
+                return False
+        sheets_url = (
+            f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}"
+            f"/values/{sheet_name}!A:H:append?valueInputOption=USER_ENTERED"
+        )
+        async with session.post(
+            sheets_url,
+            json={"values": [row_values]},
+            headers={"Authorization": f"Bearer {access_token}"},
+        ) as resp:
+            return 200 <= resp.status < 300
+
+
 async def export_call_to_sheet(
     db: AsyncSession,
     *,
@@ -277,8 +368,9 @@ async def export_call_to_sheet(
         call.outcome or "",
         summary_text,
     ]
-    if append_fn is not None:
-        creds = json.loads(decrypt_text(cfg.service_account_enc))
-        return await append_fn(cfg.spreadsheet_id, cfg.sheet_name, creds, row_values)
-    # In local/offline environments without google-auth/Sheets credentials, return False cleanly.
-    return False
+    creds = json.loads(decrypt_text(cfg.service_account_enc))
+    sender = append_fn or _append_google_sheet_row
+    try:
+        return await sender(cfg.spreadsheet_id, cfg.sheet_name, creds, row_values)
+    except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
+        return False

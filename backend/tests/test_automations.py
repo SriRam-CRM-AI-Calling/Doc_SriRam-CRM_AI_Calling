@@ -6,6 +6,7 @@ from app.core.database import get_session
 from app.main import app
 from app.models.appointments import Appointment
 from app.models.base import Base
+from app.models.billing import Wallet
 from app.models.clinic_setup import ClinicSettings, Doctor, Service
 from app.models.identity import Clinic, Membership, User
 from app.models.queue import CallJob
@@ -46,6 +47,7 @@ def _setup_db(tmp_path, name: str):
             cfg["duty_doctor_number"] = "+919800000001"
             cfg["review_link"] = "https://g.page/r/care-clinic/review"
             db.add(ClinicSettings(clinic_id=ca.id, version=1, settings_json=cfg))
+            db.add(Wallet(clinic_id=ca.id, balance_paise=100_000))
             db.add(
                 PhoneNumber(
                     clinic_id=ca.id,
@@ -212,7 +214,7 @@ def test_reminder_and_delay_broadcast(tmp_path):
 
 
 def test_post_care_review_recall_and_clinic_isolation(tmp_path):
-    engine, sessions, (ca_id, _cb_id, _ua_id, _ub_id, doc_id, svc_id, p1_id, l1_id, _p2_id, _l2_id) = _setup_db(
+    engine, sessions, (ca_id, _cb_id, _ua_id, _ub_id, doc_id, svc_id, p1_id, l1_id, p2_id, l2_id) = _setup_db(
         tmp_path, "m13_b.db"
     )
 
@@ -226,23 +228,34 @@ def test_post_care_review_recall_and_clinic_isolation(tmp_path):
 
         async def seed_visited():
             async with sessions() as db:
-                old_visit = Appointment(
+                recent_visit = Appointment(
                     clinic_id=ca_id,
                     doctor_id=doc_id,
                     patient_id=p1_id,
                     lead_id=l1_id,
+                    service_id=svc_id,
+                    slot_start=now - timedelta(hours=2),
+                    slot_end=now - timedelta(hours=1),
+                    status="visited",
+                    visited_at=now - timedelta(hours=1),
+                )
+                old_visit = Appointment(
+                    clinic_id=ca_id,
+                    doctor_id=doc_id,
+                    patient_id=p2_id,
+                    lead_id=l2_id,
                     service_id=svc_id,
                     slot_start=now - timedelta(days=200),
                     slot_end=now - timedelta(days=200) + timedelta(minutes=20),
                     status="visited",
                     visited_at=now - timedelta(days=200),
                 )
-                db.add(old_visit)
+                db.add_all([recent_visit, old_visit])
                 await db.commit()
                 created = await schedule_visit_followups(db, now_utc=now)
                 await db.commit()
                 assert created == 2
-                return old_visit.id
+                return recent_visit.id
 
         appt_id = asyncio.run(seed_visited())
         with TestClient(app) as client:

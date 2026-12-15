@@ -16,6 +16,7 @@ from app.services.platform_api import (
     apply_tier_and_flags,
     create_api_key,
     effective_flags,
+    validate_outbound_webhook_url,
 )
 
 router = APIRouter(tags=["platform-config"])
@@ -166,9 +167,13 @@ async def create_outbound_webhook(
 ) -> dict:
     require_role(identity, "clinic_admin")
     clinic = require_clinic(identity)
+    try:
+        clean_url = validate_outbound_webhook_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     row = OutboundWebhook(
         clinic_id=clinic.id,
-        url=body.url.strip(),
+        url=clean_url,
         secret_enc=encrypt_text(body.secret),
         events=body.events,
         active=True,
@@ -197,8 +202,22 @@ async def get_sheet_config(identity: CurrentIdentity, db: Db) -> dict:
 
 @router.put("/clinic/sheets", dependencies=[Depends(require_csrf)])
 async def save_sheet_config(body: SheetConfigBody, identity: CurrentIdentity, db: Db) -> dict:
+    import json
+
     require_role(identity, "clinic_admin")
     clinic = require_clinic(identity)
+    try:
+        creds = json.loads(body.service_account_json)
+        if (
+            not isinstance(creds, dict)
+            or not creds.get("client_email")
+            or not creds.get("private_key")
+        ):
+            raise ValueError("Missing client_email or private_key")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Invalid service_account_json: {exc}"
+        ) from exc
     cfg = (
         await db.execute(select(SheetConfig).where(SheetConfig.clinic_id == clinic.id))
     ).scalar_one_or_none()

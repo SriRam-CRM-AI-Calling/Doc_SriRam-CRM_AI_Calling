@@ -221,11 +221,15 @@ async def book_appointment(
     if lead_id is not None:
         lead = (
             await db.execute(
-                select(Lead).where(Lead.id == lead_id, Lead.clinic_id == clinic_id)
+                select(Lead).where(
+                    Lead.id == lead_id,
+                    Lead.clinic_id == clinic_id,
+                    Lead.patient_id == patient.id,
+                )
             )
         ).scalar_one_or_none()
         if lead is None:
-            raise NotFoundError("Lead not found")
+            raise NotFoundError("Lead not found for patient")
     else:
         lead = (
             await db.execute(
@@ -235,6 +239,19 @@ async def book_appointment(
                 .limit(1)
             )
         ).scalar_one_or_none()
+
+    if branch_id is not None:
+        from app.models.clinic_setup import Branch
+
+        branch = (
+            await db.execute(
+                select(Branch).where(Branch.id == branch_id, Branch.clinic_id == clinic_id)
+            )
+        ).scalar_one_or_none()
+        if branch is None:
+            raise NotFoundError("Branch not found")
+        if sched_branch_id and branch_id != sched_branch_id:
+            raise ConflictError("Branch does not match doctor's schedule")
 
     appt = Appointment(
         clinic_id=clinic_id,
@@ -333,6 +350,8 @@ async def cancel_appointment(
     ).scalar_one_or_none()
     if appt is None:
         raise NotFoundError("Appointment not found")
+    if appt.status not in ACTIVE_APPOINTMENT_STATUSES:
+        raise ConflictError("Cannot cancel a closed appointment")
     appt.status = "cancelled"
     return appt
 
@@ -349,6 +368,8 @@ async def mark_visited(
     ).scalar_one_or_none()
     if appt is None:
         raise NotFoundError("Appointment not found")
+    if appt.status not in ACTIVE_APPOINTMENT_STATUSES:
+        raise ConflictError("Cannot mark a closed appointment as visited")
     appt.status = "visited"
     appt.visited_at = datetime.now(UTC)
     if appt.lead_id:
@@ -381,6 +402,8 @@ async def mark_no_show(
     ).scalar_one_or_none()
     if appt is None:
         raise NotFoundError("Appointment not found")
+    if appt.status not in ACTIVE_APPOINTMENT_STATUSES:
+        raise ConflictError("Cannot mark a closed appointment as no-show")
     appt.status = "no_show"
     return appt
 

@@ -1,5 +1,26 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M0–M4 & M11–M16 Audit Remediation (plus remaining M5–M10 blockers)
+- **Config & Secrets**: Added typed `VOICELINK_*`, `GOOGLE_CLOUD_*`, `GEMINI_MODEL`, `public_base_url`, and `trusted_proxy_ips` to `Settings`; `validate_production_secrets()` rejects default dev DB password or missing secrets in non-dev environments; `SENTRY_DSN` raises `RuntimeError` if `sentry_sdk` is missing; `.github/workflows/deploy-prod.yml` reads `${{ vars.PROD_HEALTH_URL }}`.
+- **Crypto**: Replaced ephemeral dev Fernet key generation with a deterministic dev-only fallback key; non-dev requires explicit `ENCRYPTION_KEY`.
+- **Tenant & Webhook Security**:
+  - Meta webhook (`POST /api/webhooks/meta`) now verifies `X-Hub-Signature-256` per `entry` page secret so one clinic's secret cannot authorize another clinic's page events.
+  - VoiceLink webhook (`_verify_voicelink_hook`) supports raw-body HMAC-SHA256 (`timestamp.raw_body`) with 300s skew check and replay dedupe, required in production.
+  - Missed inbound callback scheduling is idempotent per `call_id` (`missed_inbound:{call_id}`).
+  - Outbound webhooks enforce HTTPS-only, block private/loopback/link-local/reserved IPs via `socket.getaddrinfo` at save and send time, and disable HTTP redirects.
+  - Rate limiter reads `X-Forwarded-For` only from `settings.trusted_proxy_ips`, prunes stale keys, and scopes hook buckets by path+IP.
+- **PII & Data Lifecycle**:
+  - `POST /api/clinic/patients/{patient_id}/delete-request` now also clears `Lead` PII fields, `Call.recording_key`, `ClinicTask.details`, `DoctorAlert.message`, and cancels/redacts pending `OutboundWebhookDelivery` rows.
+  - CSV/XLSX imports stream rows with a 2 MB read limit and 500-row cap, restricting `custom_fields` to allowlisted non-sensitive keys and storing extras in encrypted `Note`.
+- **Appointments, Billing & Automations**:
+  - Enforced `Lead.patient_id == patient.id`, `Branch.clinic_id == clinic_id`, schedule branch compatibility, valid appointment status transitions (`409` on closed status), and `422` for invalid date query params.
+  - Wallet `has_sufficient_balance()` returns `False` when no wallet exists and requires minimum 60s reserve; `credit_wallet` and `bill_call_end` lock the wallet row with `SELECT ... FOR UPDATE`.
+  - Removed synthetic `consent_source="clinic_visit"` lead creation; automations require verified consent or create a staff `ClinicTask`; visit follow-up scan bounded to last 7 days (`limit(100)`).
+- **Voice Pipeline, Sheets & WhatsApp**:
+  - `VoicePipelineSession` forwards caller audio and delivers agent audio via `bridge.send_audio`; `process_queue_batch` builds absolute HTTPS/WSS URLs from `public_base_url`.
+  - Implemented Google Sheets v4 append (`_append_google_sheet_row`) with service-account RS256 JWT exchange and validated `client_email` + `private_key` on `PUT /api/clinic/sheets`.
+  - Added `review_link`, `delay_minutes`, `new_suggested_time`, and `doctor_name` WhatsApp template variables.
+
 ## 2026-12-15 — M5–M10 Review Remediation
 - Enforced `verify_inbound_hook_signature` on `/api/voicelink/stream` WebSocket before `accept()`, and raw-body `X-Hub-Signature-256` verification + 256 KB cap on `/api/hooks/meta/webhook`.
 - Added `calls.tool_logs_enc`, `calls.extracted_enc` (migrating existing plaintext rows in `0015_m16_security_remediation.py`), and `call_jobs.idempotency_key`.

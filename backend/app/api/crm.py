@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -77,8 +77,8 @@ async def list_leads(
     source: str | None = Query(default=None),
     specialty: str | None = Query(default=None),
     score: str | None = Query(default=None),
-    date_from: str | None = Query(default=None),
-    date_to: str | None = Query(default=None),
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
     phone: str | None = Query(default=None),
 ) -> dict:
     clinic = require_clinic(identity)
@@ -96,10 +96,10 @@ async def list_leads(
     if score:
         stmt = stmt.where(Lead.score == score)
     if date_from:
-        start_dt = datetime.combine(datetime.fromisoformat(date_from).date(), time.min, tzinfo=UTC)
+        start_dt = datetime.combine(date_from, time.min, tzinfo=UTC)
         stmt = stmt.where(Lead.created_at >= start_dt)
     if date_to:
-        end_dt = datetime.combine(datetime.fromisoformat(date_to).date(), time.max, tzinfo=UTC)
+        end_dt = datetime.combine(date_to, time.max, tzinfo=UTC)
         stmt = stmt.where(Lead.created_at <= end_dt)
     if phone:
         try:
@@ -444,13 +444,65 @@ async def request_patient_data_deletion(
             select(Call).where(Call.clinic_id == clinic.id, Call.patient_id == patient.id)
         )
     ).scalars()
+    from app.models.platform_api import OutboundWebhookDelivery
+    from app.models.queue import ClinicTask, DoctorAlert
+
+    call_ids: list[str] = []
     for c in calls:
+        call_ids.append(c.id)
         c.transcript_enc = None
         c.summary_enc = None
         c.tool_logs_enc = None
         c.extracted_enc = None
         c.tool_logs = []
         c.extracted = {}
+        c.recording_key = None
+
+    leads = (
+        await db.execute(
+            select(Lead).where(Lead.clinic_id == clinic.id, Lead.patient_id == patient.id)
+        )
+    ).scalars()
+    for ld in leads:
+        ld.for_whom = None
+        ld.relation = None
+        ld.patient_age = None
+        ld.custom_fields = {}
+
+    tasks = (
+        await db.execute(
+            select(ClinicTask).where(
+                ClinicTask.clinic_id == clinic.id, ClinicTask.patient_id == patient.id
+            )
+        )
+    ).scalars()
+    for t in tasks:
+        t.details = "[deleted]"
+
+    alerts = (
+        await db.execute(
+            select(DoctorAlert).where(
+                DoctorAlert.clinic_id == clinic.id, DoctorAlert.patient_id == patient.id
+            )
+        )
+    ).scalars()
+    for a in alerts:
+        a.message = "[deleted]"
+
+    deliveries = (
+        await db.execute(
+            select(OutboundWebhookDelivery).where(
+                OutboundWebhookDelivery.clinic_id == clinic.id,
+                OutboundWebhookDelivery.status == "pending",
+            )
+        )
+    ).scalars()
+    for d in deliveries:
+        data = (d.payload_json or {}).get("data") or {}
+        if data.get("patient_id") == patient.id or data.get("call_id") in call_ids:
+            d.status = "failed"
+            d.payload_json = {}
+            d.last_error = "dpdp_delete_request"
 
     jobs = (
         await db.execute(
@@ -477,6 +529,22 @@ async def request_patient_data_deletion(
     return {"patient_id": patient.id, "status": "anonymized"}
 
 
+async def _read_upload_limited(file: UploadFile, max_bytes: int = 2 * 1024 * 1024) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Upload exceeds 2 MB limit"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/leads/import/preview", dependencies=[Depends(require_csrf)])
 async def preview_lead_import(
     identity: CurrentIdentity,
@@ -485,7 +553,7 @@ async def preview_lead_import(
 ) -> dict:
     require_role(identity, *CRM_WRITERS)
     clinic = require_clinic(identity)
-    raw = await file.read()
+    raw = await _read_upload_limited(file)
     try:
         headers, rows = parse_tabular_with_headers(file.filename or "", raw)
     except ValueError as exc:
@@ -524,7 +592,7 @@ async def run_lead_import(
     except (json.JSONDecodeError, TypeError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json") from exc
 
-    raw = await file.read()
+    raw = await _read_upload_limited(file)
     try:
         _, rows = parse_tabular_with_headers(file.filename or "", raw)
     except ValueError as exc:
@@ -569,11 +637,18 @@ async def run_lead_import(
             rejected.append({"row": row.row_number, "reason": "Duplicate phone in upload"})
             continue
         seen_phones.add(e164)
-        custom = {
+        allowed_custom = {"preferred_language", "city_area", "lead_source_detail"}
+        extra_cols = {
             k: v
             for k, v in d.items()
             if k not in {col for tgt, col in mapping.items() if tgt in known_fields} and v
         }
+        custom = {k: v for k, v in extra_cols.items() if k in allowed_custom}
+        sensitive_extra = {k: v for k, v in extra_cols.items() if k not in allowed_custom}
+        combined_notes = mapped.get("notes") or ""
+        if sensitive_extra:
+            extra_str = "; ".join(f"{k}: {v}" for k, v in sensitive_extra.items())
+            combined_notes = f"{combined_notes}\n{extra_str}".strip() if combined_notes else extra_str
         try:
             await upsert_patient_and_lead(
                 db,
@@ -584,7 +659,7 @@ async def run_lead_import(
                 city=mapped.get("city") or None,
                 specialty=mapped.get("specialty") or None,
                 campaign=mapped.get("campaign") or None,
-                notes=mapped.get("notes") or None,
+                notes=combined_notes or None,
                 source="excel_import",
                 consent_source="form",
                 custom_fields=custom,

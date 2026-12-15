@@ -286,6 +286,7 @@ async def process_queue_batch(
             elif outcome:
                 job.status = "completed"
         else:
+            from app.core.config import settings
             from app.models.voice_calls import PhoneNumber
             from app.services.voice_calls import hook_signature
             from app.voice.voicelink_client import voicelink_client
@@ -304,11 +305,17 @@ async def process_queue_batch(
             phone_num = await db.get(PhoneNumber, call.phone_number_id) if call.phone_number_id else None
             customer_phone = decrypt_text(patient.phone_enc) if patient else ""
             sig = hook_signature(call.id)
+            http_base = settings.public_base_url.rstrip("/")
+            ws_base = (
+                settings.VOICELINK_WEBSOCKET_URL.rstrip("/")
+                if settings.VOICELINK_WEBSOCKET_URL
+                else http_base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+            )
             res = await voicelink_client.add_lead(
                 did_number=phone_num.did if phone_num else "",
                 customer_number=customer_phone,
-                websocket_url=f"/api/voicelink/stream?call_id={call.id}&hook_key={sig}",
-                webhook_url=f"/api/voicelink/webhook?hook_key={sig}",
+                websocket_url=f"{ws_base}/api/voicelink/stream?call_id={call.id}&hook_key={sig}",
+                webhook_url=f"{http_base}/api/voicelink/webhook?hook_key={sig}",
                 custom_parameters={"call_id": call.id, "clinic_id": job.clinic_id},
             )
             if res.get("success"):

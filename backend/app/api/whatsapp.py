@@ -34,7 +34,7 @@ class TemplateBody(BaseModel):
     message_type: Literal["appointment_confirmation", "clinic_location", "reminder", "delay_notice", "review_request", "doctor_profile"]
     meta_name: str = Field(pattern=r"^[a-z0-9_]{1,512}$")
     language: str = Field(pattern=r"^[a-z]{2}_[A-Z]{2}$")
-    variables: list[Literal["slot_start", "map_link"]] = Field(default_factory=list, max_length=10)
+    variables: list[Literal["slot_start", "map_link", "review_link", "delay_minutes", "new_suggested_time", "doctor_name"]] = Field(default_factory=list, max_length=10)
 
 
 @router.get("/clinic/whatsapp")

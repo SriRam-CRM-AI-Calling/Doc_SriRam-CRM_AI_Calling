@@ -259,7 +259,9 @@ def test_mapped_csv_import_and_queue_flag(crm_env):
     leads = client.get("/api/clinic/leads").json()["items"]
     assert len(leads) == 1
     assert leads[0]["queued_for_call"] is True
-    assert leads[0]["custom_fields"] == {"extra_col": "VIP"}
+    assert leads[0]["custom_fields"] == {}
+    detail = client.get(f"/api/clinic/leads/{leads[0]['id']}").json()
+    assert any("extra_col: VIP" in n["content"] for n in detail["notes"])
 
     preview2 = client.post(
         "/api/clinic/leads/import/preview",

@@ -26,29 +26,62 @@ async def _clinic_cfg(db: AsyncSession, clinic_id: str) -> dict:
     return row.settings_json if row else default_clinic_settings()
 
 
-async def _ensure_lead_id(db: AsyncSession, *, clinic_id: str, patient_id: str, lead_id: str | None) -> str:
+VERIFIED_CONSENT_SOURCES = ("form", "called_us", "walk_in", "staff_entered")
+
+
+async def _ensure_lead_id(
+    db: AsyncSession, *, clinic_id: str, patient_id: str, lead_id: str | None
+) -> str | None:
     if lead_id:
-        return lead_id
+        lead = (
+            await db.execute(
+                select(Lead).where(
+                    Lead.id == lead_id,
+                    Lead.clinic_id == clinic_id,
+                    Lead.patient_id == patient_id,
+                    Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                )
+            )
+        ).scalar_one_or_none()
+        if lead is not None:
+            return lead.id
     existing = (
         await db.execute(
             select(Lead)
-            .where(Lead.clinic_id == clinic_id, Lead.patient_id == patient_id)
+            .where(
+                Lead.clinic_id == clinic_id,
+                Lead.patient_id == patient_id,
+                Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+            )
             .order_by(Lead.created_at.desc())
             .limit(1)
         )
     ).scalar_one_or_none()
     if existing is not None:
         return existing.id
-    lead = Lead(
-        clinic_id=clinic_id,
-        patient_id=patient_id,
-        source="walk_in",
-        stage="Appointment booked",
-        consent_source="clinic_visit",
-    )
-    db.add(lead)
-    await db.flush()
-    return lead.id
+    task_exists = (
+        await db.execute(
+            select(ClinicTask.id).where(
+                ClinicTask.clinic_id == clinic_id,
+                ClinicTask.patient_id == patient_id,
+                ClinicTask.task_type == "follow_up",
+                ClinicTask.status == "open",
+            )
+        )
+    ).scalar_one_or_none()
+    if task_exists is None:
+        db.add(
+            ClinicTask(
+                clinic_id=clinic_id,
+                patient_id=patient_id,
+                task_type="follow_up",
+                title="Verify consent before automated outreach",
+                details="Patient has no verified messaging/calling consent on record.",
+                status="open",
+                assigned_role="receptionist",
+            )
+        )
+    return None
 
 
 async def _has_job(db: AsyncSession, *, clinic_id: str, appointment_id: str, job_type: str) -> bool:
@@ -92,6 +125,8 @@ async def schedule_due_reminders(db: AsyncSession, *, now_utc: datetime | None =
             lead_id = await _ensure_lead_id(
                 db, clinic_id=clinic.id, patient_id=appt.patient_id, lead_id=appt.lead_id
             )
+            if lead_id is None:
+                continue
             db.add(
                 CallJob(
                     clinic_id=clinic.id,
@@ -151,6 +186,8 @@ async def broadcast_doctor_delay(
         lead_id = await _ensure_lead_id(
             db, clinic_id=clinic_id, patient_id=appt.patient_id, lead_id=appt.lead_id
         )
+        if lead_id is None:
+            continue
         slot_utc = appt.slot_start if appt.slot_start.tzinfo else appt.slot_start.replace(tzinfo=UTC)
         suggested_utc = slot_utc + timedelta(minutes=delay_minutes)
         wa_msg = await enqueue_template(
@@ -192,7 +229,8 @@ async def broadcast_doctor_delay(
 
 
 async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None = None) -> int:
-    _ = now_utc
+    now = now_utc or datetime.now(UTC)
+    recent_cutoff = now - timedelta(days=7)
     clinics = list((await db.execute(select(Clinic).where(Clinic.enabled.is_(True)))).scalars())
     created = 0
     for clinic in clinics:
@@ -206,11 +244,15 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
         appts = list(
             (
                 await db.execute(
-                    select(Appointment).where(
+                    select(Appointment)
+                    .where(
                         Appointment.clinic_id == clinic.id,
                         Appointment.status == "visited",
                         Appointment.visited_at.is_not(None),
+                        Appointment.visited_at >= recent_cutoff,
                     )
+                    .order_by(Appointment.visited_at.desc())
+                    .limit(100)
                 )
             ).scalars()
         )
@@ -224,17 +266,18 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
                 lead_id = await _ensure_lead_id(
                     db, clinic_id=clinic.id, patient_id=appt.patient_id, lead_id=appt.lead_id
                 )
-                db.add(
-                    CallJob(
-                        clinic_id=clinic.id,
-                        appointment_id=appt.id,
-                        lead_id=lead_id,
-                        patient_id=appt.patient_id,
-                        job_type="review",
-                        run_after=visited_at + timedelta(hours=review_hours),
+                if lead_id is not None:
+                    db.add(
+                        CallJob(
+                            clinic_id=clinic.id,
+                            appointment_id=appt.id,
+                            lead_id=lead_id,
+                            patient_id=appt.patient_id,
+                            job_type="review",
+                            run_after=visited_at + timedelta(hours=review_hours),
+                        )
                     )
-                )
-                created += 1
+                    created += 1
 
             if post_care_on and appt.service_id and not await _has_job(
                 db, clinic_id=clinic.id, appointment_id=appt.id, job_type="post_care"
@@ -244,18 +287,19 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
                     lead_id = await _ensure_lead_id(
                         db, clinic_id=clinic.id, patient_id=appt.patient_id, lead_id=appt.lead_id
                     )
-                    db.add(
-                        CallJob(
-                            clinic_id=clinic.id,
-                            appointment_id=appt.id,
-                            lead_id=lead_id,
-                            patient_id=appt.patient_id,
-                            job_type="post_care",
-                            run_after=visited_at + timedelta(hours=svc.post_care_after_hours),
-                            payload_json={"service_id": svc.id, "service_name": svc.name},
+                    if lead_id is not None:
+                        db.add(
+                            CallJob(
+                                clinic_id=clinic.id,
+                                appointment_id=appt.id,
+                                lead_id=lead_id,
+                                patient_id=appt.patient_id,
+                                job_type="post_care",
+                                run_after=visited_at + timedelta(hours=svc.post_care_after_hours),
+                                payload_json={"service_id": svc.id, "service_name": svc.name},
+                            )
                         )
-                    )
-                    created += 1
+                        created += 1
     return created
 
 
@@ -340,14 +384,18 @@ async def handle_review_rating(
         db, clinic_id=clinic_id, patient_id=patient_id, lead_id=None
     )
     if rating >= 4:
-        wa = await enqueue_template(
-            db,
-            clinic_id=clinic_id,
-            patient_id=patient_id,
-            lead_id=lead_id,
-            message_type="review_request",
-            idempotency_key=f"review:{clinic_id}:{patient_id}:{appointment_id or call_id or rating}",
-            appointment_id=appointment_id,
+        wa = (
+            await enqueue_template(
+                db,
+                clinic_id=clinic_id,
+                patient_id=patient_id,
+                lead_id=lead_id,
+                message_type="review_request",
+                idempotency_key=f"review:{clinic_id}:{patient_id}:{appointment_id or call_id or rating}",
+                appointment_id=appointment_id,
+            )
+            if lead_id is not None
+            else None
         )
         return {
             "action": "whatsapp_review_link",
@@ -447,6 +495,8 @@ async def create_recall_campaign(
         if patient is None or patient.opted_out or patient.dnd:
             continue
         lead_id = await _ensure_lead_id(db, clinic_id=clinic_id, patient_id=pid, lead_id=None)
+        if lead_id is None:
+            continue
         db.add(
             CallJob(
                 clinic_id=clinic_id,

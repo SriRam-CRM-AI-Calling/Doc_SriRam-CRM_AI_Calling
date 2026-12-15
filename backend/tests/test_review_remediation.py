@@ -12,6 +12,7 @@ from app.core.crypto import encrypt_text
 from app.core.database import get_session
 from app.main import app
 from app.models.base import Base
+from app.models.billing import Wallet
 from app.models.clinic_setup import ClinicSettings, Doctor
 from app.models.crm import LeadEvent
 from app.models.identity import Clinic, Membership, User
@@ -52,6 +53,7 @@ def _setup_db(tmp_path, name: str):
             cfg["calling_window_start"] = "00:00"
             cfg["calling_window_end"] = "23:59"
             db.add(ClinicSettings(clinic_id=clinic.id, version=1, settings_json=cfg))
+            db.add(Wallet(clinic_id=clinic.id, balance_paise=100_000))
             db.add(
                 PhoneNumber(
                     clinic_id=clinic.id,
