@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.api.appointments import router as appointments_router
 from app.api.auth import router as auth_router
 from app.api.automations import router as automations_router
+from app.api.billing import router as billing_router
 from app.api.clinic import router as clinic_router
 from app.api.clinic_setup import router as clinic_setup_router
 from app.api.crm import router as crm_router
@@ -35,6 +36,7 @@ app.include_router(clinic_setup_router, prefix="/api")
 app.include_router(crm_router, prefix="/api")
 app.include_router(appointments_router, prefix="/api")
 app.include_router(automations_router, prefix="/api")
+app.include_router(billing_router, prefix="/api")
 app.include_router(voice_router, prefix="/api")
 app.include_router(queue_router, prefix="/api")
 app.include_router(ingestion_router, prefix="/api")

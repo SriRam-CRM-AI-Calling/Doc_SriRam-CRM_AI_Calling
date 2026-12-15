@@ -130,6 +130,10 @@ async def check_dial_compliance(
         return False, "clinic_disabled", None
     if wallet_ok_fn is not None and not wallet_ok_fn(job.clinic_id):
         return False, "insufficient_wallet", now_utc + timedelta(minutes=15)
+    from app.services.billing import has_sufficient_balance
+
+    if not await has_sufficient_balance(db, job.clinic_id):
+        return False, "insufficient_wallet", now_utc + timedelta(minutes=15)
     if job.campaign_id:
         camp = await db.get(Campaign, job.campaign_id)
         if camp is None or camp.status != "running":

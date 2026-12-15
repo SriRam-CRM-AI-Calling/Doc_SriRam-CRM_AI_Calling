@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Clinic, type Role, type Session, type User } from "./api";
+import { ClinicWalletPanel, OwnerBillingPanel } from "./BillingWorkspace";
 import { CalendarWorkspace } from "./CalendarWorkspace";
 import { CallsWorkspace } from "./CallsWorkspace";
 import { CampaignsWorkspace } from "./CampaignsWorkspace";
@@ -50,6 +51,7 @@ function Login({ onLogin }: { onLogin: () => Promise<void> }) {
 }
 
 function OwnerConsole() {
+  const [ownerTab, setOwnerTab] = useState<"clinics" | "billing">("clinics");
   const [clinics, setClinics] = useState<Clinic[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -134,6 +136,8 @@ function OwnerConsole() {
   }
 
   return <section className="content-area" aria-label="Owner console">
+    <div className="inline-form"><button className={ownerTab === "clinics" ? "button-primary" : "button-subtle"} onClick={() => setOwnerTab("clinics")}>Clinics</button><button className={ownerTab === "billing" ? "button-primary" : "button-subtle"} onClick={() => setOwnerTab("billing")}>Wallets &amp; margin</button></div>
+    {ownerTab === "billing" ? <OwnerBillingPanel /> : <>
     <div className="section-heading"><div><p className="eyebrow">PLATFORM</p><h2>Clinics</h2><p className="muted">Manage clinic access and administrators.</p></div><span className="count-pill">{clinics.length} clinics</span></div>
     {error && <ErrorMessage message={error} />}
     <div className="card create-card"><h3>Add a clinic</h3><form className="inline-form" onSubmit={createClinic}>
@@ -165,6 +169,7 @@ function OwnerConsole() {
       <label>Channels<input type="number" min={1} value={didChannels} onChange={(e) => setDidChannels(e.target.value)} /></label>
       <button className="button-primary" disabled={busy}>Add DID</button>
     </form><ul>{numbers.map((n) => <li key={n.id}>{n.did} — {n.channels} ch (in:{n.inbound_enabled ? "Y" : "N"}, out:{n.outbound_enabled ? "Y" : "N"})</li>)}</ul></div>
+    </>}
   </section>;
 }
 
@@ -233,7 +238,7 @@ function DashboardCards() {
 function Workspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
   const owner = session.role === "platform_owner";
   const [section, setSection] = useState<"dashboard" | "leads" | "patients" | "appointments" | "calls" | "campaigns" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
-  const [settingsTab, setSettingsTab] = useState<"team" | "wizard" | "integrations">("team");
+  const [settingsTab, setSettingsTab] = useState<"team" | "wizard" | "integrations" | "wallet">("team");
   const [logoutError, setLogoutError] = useState("");
   return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">+</span><div><strong>Doctor CRM</strong><small>AI CALLING</small></div></div>
     <p className="nav-caption">NAVIGATION</p><nav aria-label="Main navigation">
@@ -251,8 +256,8 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => Pr
     <div className="main-column"><header className="topbar"><div><span className="eyebrow">{owner ? "OWNER CONSOLE" : "CLINIC WORKSPACE"}</span><h1>{owner ? "Platform overview" : session.clinic?.name ?? "Clinic workspace"}</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
       {logoutError && <ErrorMessage message={logoutError} />}
       {owner ? <OwnerConsole /> : section === "campaigns" ? <CampaignsWorkspace role={session.role} /> : section === "calls" ? <CallsWorkspace /> : section === "appointments" ? <CalendarWorkspace role={session.role} /> : section === "leads" || section === "patients" ? <CrmWorkspace role={session.role} initialTab={section} /> : session.role === "clinic_admin" && section === "settings" ? <>
-        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button><button className={settingsTab === "integrations" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("integrations")}>Integrations &amp; sources</button></div>
-        {settingsTab === "team" ? <ClinicUsers /> : settingsTab === "wizard" ? <ClinicSetupWizard /> : <IntegrationsWorkspace />}
+        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button><button className={settingsTab === "integrations" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("integrations")}>Integrations &amp; sources</button><button className={settingsTab === "wallet" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wallet")}>Wallet &amp; billing</button></div>
+        {settingsTab === "team" ? <ClinicUsers /> : settingsTab === "wizard" ? <ClinicSetupWizard /> : settingsTab === "integrations" ? <IntegrationsWorkspace /> : <ClinicWalletPanel />}
       </> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><DashboardCards /></section>}
     </div></div>;
 }

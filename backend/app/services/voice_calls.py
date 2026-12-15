@@ -66,6 +66,11 @@ async def admit_outbound_call(
     if clinic is None or not clinic.enabled:
         raise AdmissionError("Clinic is not active")
 
+    from app.services.billing import has_sufficient_balance
+
+    if not await has_sufficient_balance(db, clinic_id):
+        raise AdmissionError("Insufficient clinic wallet balance")
+
     numbers_stmt = select(PhoneNumber).where(
         PhoneNumber.clinic_id == clinic_id,
         PhoneNumber.active.is_(True),
@@ -166,6 +171,10 @@ async def apply_webhook_status(
         call.voicelink_call_sid = call_sid
     if call.status in TERMINAL_CALL_STATUSES and call.ended_at is None:
         call.ended_at = datetime.now(UTC)
+    if call.status in TERMINAL_CALL_STATUSES and (call.duration_sec or 0) > 0:
+        from app.services.billing import bill_call_end
+
+        await bill_call_end(db, call_id=call.id)
     return call
 
 

@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M14 Wallet and billing
+- Added `price_plans`, `wallets`, and `wallet_ledger` (`0013_m14_wallet_billing.py`) with clinic-scoped `clinic_id` and unique `(clinic_id, idempotency_key)` idempotency constraint.
+- Enforced server-side wallet balance check (`balance_paise > 0`) before dialing in `admit_outbound_call` and `check_dial_compliance`; running calls finish and are debited once per call (`call:{call_id}`) in `bill_call_end`.
+- Restricted `/api/owner/wallets`, `/api/owner/clinics/{id}/wallet/credit`, and `/api/owner/cost-report` to `platform_owner` with CSRF and `AuditLog`; restricted `/api/clinic/wallet` to `clinic_admin` scoped to authenticated `clinic_id`.
+
 ## 2026-12-15 — M13 Automation flows (Part A & Part B)
 - Added `clinic_tasks` and `doctor_alerts` (`0012_m13_automation_flows.py`); all automation routes (`/api/clinic/doctors/{id}/delay-broadcast`, `/api/clinic/automations/*`, `/api/clinic/tasks/*`, `/api/clinic/alerts`) require clinic-scoped authentication, role checks, and CSRF on writes (cross-clinic task/alert access returns empty/404).
 - Enforced per-clinic flow toggles and `delay` WhatsApp-read suppression in `check_dial_compliance` before dialing.

@@ -207,3 +207,15 @@ test("clinic_admin can open Integrations & sources tab and see source report", a
   fireEvent.click(await screen.findByRole("button", { name: "Integrations & sources" }));
   expect(await screen.findByText("Implant-Dec")).toBeInTheDocument();
 });
+
+test("clinic_admin can open Wallet & billing tab and see balance", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "admin@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "clinic_admin" }));
+    if (url.endsWith("/api/clinic/wallet")) return Promise.resolve(response({ balance_paise: 9400, available_minutes: 10, low_balance: true, price_plan: { name: "Standard India Voice", per_second_paise: 15, whatsapp_paise: 100 }, ledger: [], usage_by_day: [] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Wallet & billing" }));
+  expect(await screen.findByText(/₹94\.00 \(10 min\)/)).toBeInTheDocument();
+});

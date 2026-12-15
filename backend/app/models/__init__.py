@@ -1,4 +1,5 @@
 from app.models.appointments import Appointment
+from app.models.billing import PricePlan, Wallet, WalletLedger
 from app.models.clinic_setup import (
     FAQ,
     AgentTemplate,
@@ -48,11 +49,14 @@ __all__ = [
     "Note",
     "Patient",
     "PhoneNumber",
+    "PricePlan",
     "RefreshSession",
     "ScheduleException",
     "Service",
     "Tag",
     "User",
+    "Wallet",
+    "WalletLedger",
     "WebhookEndpoint",
     "WhatsAppConfig",
     "WhatsAppMessage",

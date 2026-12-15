@@ -1,7 +1,16 @@
 # Project Progress
 
-## Current module: M13 Automation flows (Part A & Part B)
-Status: M13 complete and locally verified on branch `feat/m13-automation-flows`; M14+ remain pending
+## Current module: M14 Wallet and billing
+Status: M14 complete and locally verified on branch `feat/m14-wallet-billing`; M15+ remain pending
+
+### M14 implemented
+- Added `price_plans`, `wallets`, `wallet_ledger`, and `calls.billed_paise` / `calls.provider_cost_paise` (`0013_m14_wallet_billing.py`).
+- Built `backend/app/services/billing.py` & `backend/app/api/billing.py`: `ensure_wallet`, `has_sufficient_balance` pre-dial enforcement (`admit_outbound_call` + `check_dial_compliance`), idempotent `credit_wallet` (owner console manual credit with note & `AuditLog`), idempotent `bill_call_end` (`ceil(duration_sec) * per_second_paise` on terminal webhook), `GET /api/clinic/wallet` (balance, available minutes, low-balance flag, ledger, usage by day), and `GET /api/owner/cost-report` (clinic billed vs provider cost = margin).
+- Built `frontend/src/BillingWorkspace.tsx` (`ClinicWalletPanel` under Settings -> `Wallet & billing` and `OwnerBillingPanel` under Owner console -> `Wallets & margin`).
+- Verified Ruff (`0 remaining`), backend `pytest` (`47 passed, 1 skipped` including `test_billing.py`), frontend Vitest (`16 passed`), and `tsc -b && vite build`.
+
+## Previous module: M13 Automation flows (Part A & Part B)
+Status: M13 complete and locally verified on branch `feat/m13-automation-flows` (`8e13bb7`)
 
 ### M13 implemented
 - Added `0012_m13_automation_flows.py` (`services.post_care_after_hours`, `appointments.service_id` & `visited_at`, `call_jobs.appointment_id` & `payload_json` + expanded `ck_call_jobs_type`, `clinic_tasks`, `doctor_alerts`).
