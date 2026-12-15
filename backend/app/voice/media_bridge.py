@@ -5,7 +5,10 @@ import json
 import logging
 import time
 
-from g711 import from_ulaw, normalize_format, to_ulaw
+try:
+    from app.voice.g711 import from_ulaw, normalize_format, to_ulaw
+except ImportError:  # pragma: no cover - legacy flat import fallback
+    from g711 import from_ulaw, normalize_format, to_ulaw
 
 logger = logging.getLogger("media_bridge")
 

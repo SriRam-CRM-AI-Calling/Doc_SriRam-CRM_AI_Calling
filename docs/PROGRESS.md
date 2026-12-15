@@ -1,7 +1,17 @@
 # Project Progress
 
-## Current module: M5 AWS staging deploy
-Status: M5 deployment code, CI/CD, and setup instructions complete and verified on branch `feat/m5-aws-staging-deploy`; manual AWS/DNS provisioning by owner and M6/M7 remain pending
+## Current module: M6 Voice core port & M7 Healthcare AI brain
+Status: M6 + M7 complete and verified on branch `feat/m6-m7-voice-ai`; private GitHub push and M8+ remain pending
+
+### M6 + M7 implemented
+- Documented LLM / JEV (Clef) / CDM (ScaleDown) / Clairic role separation and safety rules in `docs/AI_CALLING_MODELS.md`.
+- Added `phone_numbers` and `calls` tables (`0006_m6_voice_calls.py`) with Fernet-encrypted `transcript_enc`, `tool_logs`, `recording_key` (`clinic_id/yyyy/mm/call_id.wav`), and `emergency_flagged`.
+- Ported `g711`, `CallMediaBridge`, and `VoiceLinkClient` (`backend/tests/test_voicelink_bridge.py` active and passing); added async call admission, per-clinic concurrency cap, stale-call watchdog, `POST /api/calls/test`, `POST /api/clinic/leads/{id}/call`, `POST /api/voicelink/webhook` (HMAC `hook_key`), `WS /api/voicelink/stream`, and owner DID management (`/api/owner/phone-numbers`).
+- Built M7 Healthcare AI brain: `backend/app/ai/prompt_builder.py` (Layers 1-3 + lead context), 12 clinic-scoped healthcare tools (`backend/app/ai/tools/healthcare_tools.py`), and `backend/app/ai/guardrails.py` (red-flag emergency + safe medical reply). Verified with 30 scripted Hinglish turns (`backend/tests/test_voice_and_ai.py`).
+- Updated frontend: owner DID manager (`App.tsx`), `"Call this lead"` button (`CrmWorkspace.tsx`), and `"Test call"` button (`ClinicSetupWizard.tsx`).
+
+## Previous module: M5 AWS staging deploy
+Status: Complete and verified on `feat/m5-aws-staging-deploy` (`2dbefb4`)
 
 ### M5 implemented
 - Added `infra/docker-compose.prod.yml`, `infra/Dockerfile.caddy`, `infra/Caddyfile` (HTTPS, `/api/*` WebSocket-capable reverse proxy, static frontend, header redaction in JSON logs), and `infra/.env.prod.example`.

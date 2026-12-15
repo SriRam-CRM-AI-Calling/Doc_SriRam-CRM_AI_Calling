@@ -85,6 +85,7 @@ export function ClinicSetupWizard() {
   const [faqA, setFaqA] = useState("");
   const [previewType, setPreviewType] = useState<(typeof CALL_TYPES)[number]>("new_lead");
   const [previewText, setPreviewText] = useState("");
+  const [testPhone, setTestPhone] = useState("");
 
   const loadAll = useCallback(async () => {
     try {
@@ -285,6 +286,10 @@ export function ClinicSetupWizard() {
           <div className="inline-form">
             <label>Preview call type<select value={previewType} onChange={(e) => setPreviewType(e.target.value as (typeof CALL_TYPES)[number])}>{CALL_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}</select></label>
             <button type="button" className="button-subtle" onClick={() => void loadPreview()}>Preview prompt</button>
+          </div>
+          <div className="inline-form">
+            <label>Test call number<input placeholder="+919876543210" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} /></label>
+            <button type="button" className="button-primary" disabled={!testPhone} onClick={() => void runAction(() => api("/api/calls/test", "POST", { phone: testPhone }), "Test call queued.")}>Test call</button>
           </div>
           {previewText && <pre>{previewText}</pre>}
         </div>

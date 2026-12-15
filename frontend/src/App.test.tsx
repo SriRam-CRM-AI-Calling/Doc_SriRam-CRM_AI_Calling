@@ -19,7 +19,7 @@ test("logs in and loads the owner's clinics with cookie credentials", async () =
   fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "owner@example.com" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password123" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByText("Care Clinic")).toBeInTheDocument();
+  expect(await screen.findByRole("cell", { name: "Care Clinic" })).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith("/api/auth/login", expect.objectContaining({ method: "POST", credentials: "include", body: JSON.stringify({ email: "owner@example.com", password: "password123" }) }));
   expect(fetchMock).toHaveBeenCalledWith("/api/auth/me", expect.objectContaining({ credentials: "include" }));
   fireEvent.click(screen.getByRole("button", { name: "Add admin" }));
@@ -85,14 +85,16 @@ test("sends the CSRF cookie when creating a clinic", async () => {
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(response({ user: { id: "u1", email: "owner@example.com" }, clinic: null, role: "platform_owner" }))
     .mockResolvedValueOnce(response({ items: [] }))
+    .mockResolvedValueOnce(response({ items: [] }))
     .mockResolvedValueOnce(response({ id: "c1" }))
-    .mockResolvedValueOnce(response({ items: [{ id: "c1", name: "Care Clinic", slug: "care", enabled: true }] }));
+    .mockResolvedValueOnce(response({ items: [{ id: "c1", name: "Care Clinic", slug: "care", enabled: true }] }))
+    .mockResolvedValueOnce(response({ items: [] }));
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
   fireEvent.change(await screen.findByLabelText("Clinic name"), { target: { value: "Care Clinic" } });
   fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "care" } });
   fireEvent.click(screen.getByRole("button", { name: "Create clinic" }));
-  expect(await screen.findByText("Care Clinic")).toBeInTheDocument();
+  expect(await screen.findByRole("cell", { name: "Care Clinic" })).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith("/api/owner/clinics", expect.objectContaining({
     method: "POST", credentials: "include", headers: expect.objectContaining({ "X-CSRF-Token": "sample-token" }),
   }));
@@ -141,4 +143,20 @@ test("receptionist can open Appointments calendar and see available slots", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Appointments" }));
   expect(await screen.findByRole("heading", { name: "Calendar" })).toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "2026-12-21 10:00" })).toBeInTheDocument();
+});
+
+test("receptionist can trigger Call this lead from lead drawer", async () => {
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.endsWith("/api/clinic/leads")) return Promise.resolve(response({ items: [{ id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", city: "Ranchi", source: "form", campaign: null, specialty: "Dental", stage: "New", lost_reason: null, score: "warm", consent_source: "form", queued_for_call: false, created_at: "2026-12-14T10:00:00Z" }] }));
+    if (url.endsWith("/api/clinic/leads/l1")) return Promise.resolve(response({ lead: { id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", stage: "New" }, patient: { id: "p1", name: "Aarav Sharma", phone: "+919876543210", opted_out: false, dnd: false }, events: [], notes: [], tags: [] }));
+    if (url.endsWith("/api/clinic/leads/l1/call")) return Promise.resolve(response({ call_id: "call-1", status: "queued" }, 201));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Leads" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Call this lead" }));
+  expect(fetchMock).toHaveBeenCalledWith("/api/clinic/leads/l1/call", expect.objectContaining({ method: "POST" }));
 });

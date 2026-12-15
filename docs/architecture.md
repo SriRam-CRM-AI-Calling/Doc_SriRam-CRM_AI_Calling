@@ -4,7 +4,7 @@
 One healthcare product is configured through per-clinic feature flags for API-only, Ads + Sheet, and Full CRM tiers. Clinic-owned records carry clinic_id.
 
 ## Target call flow (later modules)
-Lead or inbound phone call -> tenant-aware scheduler -> VoiceLink admission and authenticated media stream -> Gemini Live on Vertex AI -> approved healthcare tools -> clinic-scoped PostgreSQL services -> appointment and post-call workflows -> WhatsApp and private S3 artifacts.
+Lead or inbound phone call -> tenant-aware scheduler -> VoiceLink admission and authenticated media stream -> Gemini Live on Vertex AI (with optional System-1 decision/extraction sidecars per `docs/AI_CALLING_MODELS.md`) -> approved healthcare tools -> clinic-scoped PostgreSQL services -> appointment and post-call workflows -> WhatsApp and private S3 artifacts.
 
 ## M0 implementation
 - FastAPI exposes only GET /api/health.

@@ -1,0 +1,227 @@
+import time
+from datetime import UTC, date, datetime, timedelta
+
+from app.core.crypto import encrypt_text
+from app.models.clinic_setup import FAQ, Branch, ClinicSettings, Doctor, DoctorSchedule, Service
+from app.models.crm import Lead, LeadEvent, Note
+from app.models.voice_calls import Call
+from app.services.appointments import (
+    ConflictError,
+    NotFoundError,
+    book_appointment,
+    cancel_appointment,
+    find_slots,
+    reschedule_appointment,
+)
+from app.services.templates import default_clinic_settings
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+TOOL_DEFINITIONS: list[dict] = [
+    {"name": "get_clinic_info", "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]}},
+    {"name": "get_doctor_info", "parameters": {"type": "object", "properties": {"specialty_or_name": {"type": "string"}}, "required": ["specialty_or_name"]}},
+    {"name": "get_service_fee", "parameters": {"type": "object", "properties": {"service": {"type": "string"}}, "required": ["service"]}},
+    {"name": "find_slots", "parameters": {"type": "object", "properties": {"doctor": {"type": "string"}, "date_pref": {"type": "string"}}, "required": ["doctor"]}},
+    {"name": "book_appointment", "parameters": {"type": "object", "properties": {"doctor_id": {"type": "string"}, "slot_start": {"type": "string"}, "for_whom": {"type": "string"}, "relation": {"type": "string"}, "patient_age": {"type": "integer"}}, "required": ["doctor_id", "slot_start"]}},
+    {"name": "reschedule_or_cancel", "parameters": {"type": "object", "properties": {"appointment_id": {"type": "string"}, "action": {"type": "string"}, "new_slot_start": {"type": "string"}}, "required": ["appointment_id", "action"]}},
+    {"name": "save_patient_details", "parameters": {"type": "object", "properties": {"problem": {"type": "string"}, "since_when": {"type": "string"}, "previous_treatment": {"type": "string"}, "for_whom": {"type": "string"}, "relation": {"type": "string"}, "patient_age": {"type": "integer"}, "budget": {"type": "string"}, "timeline": {"type": "string"}}}},
+    {"name": "schedule_callback", "parameters": {"type": "object", "properties": {"when": {"type": "string"}, "reason": {"type": "string"}}, "required": ["when"]}},
+    {"name": "send_whatsapp", "parameters": {"type": "object", "properties": {"message_type": {"type": "string"}}, "required": ["message_type"]}},
+    {"name": "transfer_to_human", "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}},
+    {"name": "flag_emergency", "parameters": {"type": "object", "properties": {"symptom": {"type": "string"}}, "required": ["symptom"]}},
+    {"name": "end_call", "parameters": {"type": "object", "properties": {"outcome": {"type": "string"}}, "required": ["outcome"]}},
+]
+
+
+class HealthcareToolExecutor:
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        clinic_id: str,
+        call_id: str | None = None,
+        lead_id: str | None = None,
+        patient_id: str | None = None,
+    ) -> None:
+        self.db = db
+        self.clinic_id = clinic_id
+        self.call_id = call_id
+        self.lead_id = lead_id
+        self.patient_id = patient_id
+
+    async def execute(self, name: str, args: dict) -> dict:
+        started = time.perf_counter()
+        handler = getattr(self, f"_tool_{name}", None)
+        if handler is None:
+            result = {"found": False, "error": f"Unknown tool: {name}"}
+        else:
+            result = await handler(**args)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        if self.call_id:
+            call = await self.db.get(Call, self.call_id)
+            if call is not None and call.clinic_id == self.clinic_id:
+                logs = list(call.tool_logs or [])
+                logs.append({"tool": name, "args": args, "result": result, "ms": elapsed_ms})
+                call.tool_logs = logs
+        return result
+
+    async def _settings(self) -> dict:
+        row = (
+            await self.db.execute(
+                select(ClinicSettings)
+                .where(ClinicSettings.clinic_id == self.clinic_id)
+                .order_by(ClinicSettings.version.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return row.settings_json if row else default_clinic_settings()
+
+    async def _tool_get_clinic_info(self, topic: str) -> dict:
+        q = topic.strip().lower()
+        branches = list((await self.db.execute(select(Branch).where(Branch.clinic_id == self.clinic_id, Branch.active.is_(True)))).scalars())
+        faqs = list((await self.db.execute(select(FAQ).where(FAQ.clinic_id == self.clinic_id))).scalars())
+        cfg = await self._settings()
+        matched_faqs = [{"question": f.question, "answer": f.answer} for f in faqs if q in f.question.lower() or q in f.answer.lower()]
+        if not branches and not matched_faqs and q not in ("timing", "address", "location", "map"):
+            return {"found": False}
+        return {
+            "found": True,
+            "branches": [{"name": b.name, "address": b.address, "phone": b.phone} for b in branches],
+            "map_link": cfg.get("map_link") or "",
+            "window": f"{cfg.get('calling_window_start', '09:00')}-{cfg.get('calling_window_end', '20:00')}",
+            "faqs": matched_faqs[:3],
+        }
+
+    async def _tool_get_doctor_info(self, specialty_or_name: str) -> dict:
+        q = specialty_or_name.strip().lower()
+        docs = list((await self.db.execute(select(Doctor).where(Doctor.clinic_id == self.clinic_id, Doctor.active.is_(True)))).scalars())
+        matched = [d for d in docs if q in d.name.lower() or q in d.specialty.lower()]
+        if not matched:
+            return {"found": False}
+        out = []
+        for d in matched[:5]:
+            scheds = list((await self.db.execute(select(DoctorSchedule).where(DoctorSchedule.clinic_id == self.clinic_id, DoctorSchedule.doctor_id == d.id))).scalars())
+            out.append({"id": d.id, "name": d.name, "specialty": d.specialty, "qualification": d.qualification, "weekdays": sorted({s.weekday for s in scheds})})
+        return {"found": True, "doctors": out}
+
+    async def _tool_get_service_fee(self, service: str) -> dict:
+        q = service.strip().lower()
+        svcs = list((await self.db.execute(select(Service).where(Service.clinic_id == self.clinic_id, Service.active.is_(True)))).scalars())
+        matched = [s for s in svcs if q in s.name.lower() or q in s.specialty.lower()]
+        if not matched:
+            return {"found": False}
+        return {
+            "found": True,
+            "services": [{"name": s.name, "specialty": s.specialty, "fee_min_paise": s.fee_min, "fee_max_paise": s.fee_max} for s in matched[:5]],
+        }
+
+    async def _tool_find_slots(self, doctor: str, date_pref: str = "") -> dict:
+        q = doctor.strip().lower()
+        docs = list((await self.db.execute(select(Doctor).where(Doctor.clinic_id == self.clinic_id, Doctor.active.is_(True)))).scalars())
+        target = next((d for d in docs if d.id == doctor or q in d.name.lower() or q in d.specialty.lower()), None)
+        if target is None:
+            return {"found": False}
+        start_d = date.fromisoformat(date_pref) if date_pref and len(date_pref) == 10 else date.today()
+        slots = await find_slots(self.db, clinic_id=self.clinic_id, doctor_id=target.id, date_from=start_d, date_to=start_d + timedelta(days=3))
+        if not slots:
+            return {"found": False}
+        return {"found": True, "doctor_id": target.id, "doctor_name": target.name, "slots": slots[:4]}
+
+    async def _tool_book_appointment(
+        self, doctor_id: str, slot_start: str, for_whom: str | None = None, relation: str | None = None, patient_age: int | None = None
+    ) -> dict:
+        if not self.patient_id:
+            return {"found": False, "error": "No patient context"}
+        if self.lead_id and (for_whom or relation or patient_age is not None):
+            await self._tool_save_patient_details(for_whom=for_whom, relation=relation, patient_age=patient_age)
+        try:
+            appt = await book_appointment(
+                self.db,
+                clinic_id=self.clinic_id,
+                actor_user_id=None,
+                doctor_id=doctor_id,
+                patient_id=self.patient_id,
+                slot_start=datetime.fromisoformat(slot_start),
+                source="ai_call",
+                lead_id=self.lead_id,
+            )
+        except (NotFoundError, ConflictError, ValueError) as exc:
+            return {"found": False, "error": str(exc)}
+        return {"found": True, "appointment_id": appt.id, "slot_start": appt.slot_start.isoformat(), "status": appt.status}
+
+    async def _tool_reschedule_or_cancel(self, appointment_id: str, action: str, new_slot_start: str | None = None) -> dict:
+        try:
+            if action == "cancel":
+                appt = await cancel_appointment(self.db, clinic_id=self.clinic_id, appointment_id=appointment_id)
+            elif action == "reschedule" and new_slot_start:
+                appt = await reschedule_appointment(self.db, clinic_id=self.clinic_id, appointment_id=appointment_id, new_slot_start=datetime.fromisoformat(new_slot_start))
+            else:
+                return {"found": False, "error": "Invalid action"}
+        except (NotFoundError, ConflictError, ValueError) as exc:
+            return {"found": False, "error": str(exc)}
+        return {"found": True, "appointment_id": appt.id, "status": appt.status}
+
+    async def _tool_save_patient_details(self, **fields) -> dict:
+        if not self.lead_id:
+            return {"found": False}
+        lead = (await self.db.execute(select(Lead).where(Lead.id == self.lead_id, Lead.clinic_id == self.clinic_id))).scalar_one_or_none()
+        if lead is None:
+            return {"found": False}
+        if fields.get("for_whom"):
+            lead.for_whom = str(fields["for_whom"])[:32]
+        if fields.get("relation"):
+            lead.relation = str(fields["relation"])[:64]
+        if fields.get("patient_age") is not None:
+            lead.patient_age = int(fields["patient_age"])
+        extra = {k: v for k, v in fields.items() if k not in ("for_whom", "relation", "patient_age") and v is not None}
+        if extra and self.patient_id:
+            self.db.add(Note(clinic_id=self.clinic_id, patient_id=self.patient_id, lead_id=lead.id, content_enc=encrypt_text(str(extra))))
+        return {"found": True, "saved": True}
+
+    async def _tool_schedule_callback(self, when: str, reason: str = "") -> dict:
+        if self.lead_id:
+            self.db.add(LeadEvent(clinic_id=self.clinic_id, lead_id=self.lead_id, event_type="callback_scheduled", detail=f"{when} ({reason})"))
+        return {"found": True, "scheduled_for": when, "reason": reason}
+
+    async def _tool_send_whatsapp(self, message_type: str) -> dict:
+        if self.lead_id:
+            self.db.add(LeadEvent(clinic_id=self.clinic_id, lead_id=self.lead_id, event_type="whatsapp_queued", detail=message_type))
+        return {"found": True, "queued": True, "message_type": message_type}
+
+    async def _tool_transfer_to_human(self, reason: str) -> dict:
+        cfg = await self._settings()
+        if self.lead_id:
+            self.db.add(LeadEvent(clinic_id=self.clinic_id, lead_id=self.lead_id, event_type="transfer_requested", detail=reason))
+        return {
+            "found": True,
+            "transfer_requested": True,
+            "verified": False,  # Mark as UNVERIFIED until tested live per blueprint.
+            "transfer_number": cfg.get("transfer_number") or "",
+            "fallback": "callback_task",
+        }
+
+    async def _tool_flag_emergency(self, symptom: str) -> dict:
+        cfg = await self._settings()
+        emergency_num = cfg.get("emergency_number") or "112"
+        if self.call_id:
+            call = await self.db.get(Call, self.call_id)
+            if call is not None and call.clinic_id == self.clinic_id:
+                call.emergency_flagged = True
+        if self.lead_id:
+            self.db.add(LeadEvent(clinic_id=self.clinic_id, lead_id=self.lead_id, event_type="emergency_flagged", detail=symptom))
+        return {
+            "found": True,
+            "emergency": True,
+            "emergency_number": emergency_num,
+            "duty_doctor_number": cfg.get("duty_doctor_number") or "",
+            "instruction": f"Please call {emergency_num} immediately.",
+        }
+
+    async def _tool_end_call(self, outcome: str) -> dict:
+        if self.call_id:
+            call = await self.db.get(Call, self.call_id)
+            if call is not None and call.clinic_id == self.clinic_id:
+                call.outcome = outcome
+                call.status = "completed"
+                call.ended_at = datetime.now(UTC)
+        return {"found": True, "ended": True, "outcome": outcome}

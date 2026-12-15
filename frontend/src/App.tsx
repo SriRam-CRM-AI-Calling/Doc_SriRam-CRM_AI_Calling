@@ -5,6 +5,7 @@ import { ClinicSetupWizard } from "./ClinicSetupWizard";
 import { CrmWorkspace } from "./CrmWorkspace";
 
 type OwnerTemplate = { id: string; call_type: string; version: number; prompt_text: string; tools: string[]; outcomes: string[] };
+type PhoneNumberItem = { id: string; did: string; clinic_id: string | null; channels: number; inbound_enabled: boolean; outbound_enabled: boolean; active: boolean };
 
 type AuthState = { kind: "loading" } | { kind: "signed_out" } | { kind: "error" } | { kind: "signed_in"; session: Session };
 
@@ -58,10 +59,24 @@ function OwnerConsole() {
   const [tplClinic, setTplClinic] = useState<string | null>(null);
   const [templates, setTemplates] = useState<OwnerTemplate[]>([]);
   const [tplText, setTplText] = useState<Record<string, string>>({});
+  const [numbers, setNumbers] = useState<PhoneNumberItem[]>([]);
+  const [did, setDid] = useState("");
+  const [didClinic, setDidClinic] = useState("");
+  const [didChannels, setDidChannels] = useState("2");
 
   const reload = useCallback(async () => {
     setLoading(true);
-    try { setClinics((await api<{ items: Clinic[] }>("/api/owner/clinics")).items); setError(""); }
+    try {
+      const cRes = await api<{ items: Clinic[] }>("/api/owner/clinics");
+      setClinics(Array.isArray(cRes?.items) ? cRes.items : []);
+      try {
+        const nRes = await api<{ items: PhoneNumberItem[] }>("/api/owner/phone-numbers");
+        setNumbers(Array.isArray(nRes?.items) ? nRes.items : []);
+      } catch {
+        setNumbers([]);
+      }
+      setError("");
+    }
     catch { setError("Could not load clinics. Please try again."); }
     finally { setLoading(false); }
   }, []);
@@ -135,6 +150,18 @@ function OwnerConsole() {
     {tplClinic && <div className="card modal-card"><div className="section-heading"><h3>Agent templates (owner only)</h3><button className="button-subtle" onClick={() => setTplClinic(null)}>Close</button></div>
       {templates.map((tpl) => <div key={tpl.id} className="form-stack"><strong>{tpl.call_type} (v{tpl.version})</strong><textarea rows={4} value={tplText[tpl.call_type] ?? tpl.prompt_text} onChange={(e) => setTplText({ ...tplText, [tpl.call_type]: e.target.value })} /><button className="button-subtle" disabled={busy} onClick={() => void saveTemplate(tpl)}>Save {tpl.call_type}</button></div>)}
     </div>}
+    <div className="card create-card"><h3>Phone numbers (DID)</h3><form className="inline-form" onSubmit={(e: FormEvent) => {
+      e.preventDefault(); setBusy(true);
+      void api("/api/owner/phone-numbers", "POST", { did: did.trim(), clinic_id: didClinic || null, channels: Number(didChannels), inbound_enabled: true, outbound_enabled: true })
+        .then(() => { setDid(""); return reload(); })
+        .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not add DID."))
+        .finally(() => setBusy(false));
+    }}>
+      <label>DID<input required value={did} onChange={(e) => setDid(e.target.value)} placeholder="+919484950416" /></label>
+      <label>Clinic<select value={didClinic} onChange={(e) => setDidClinic(e.target.value)}><option value="">Unassigned</option>{clinics.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label>Channels<input type="number" min={1} value={didChannels} onChange={(e) => setDidChannels(e.target.value)} /></label>
+      <button className="button-primary" disabled={busy}>Add DID</button>
+    </form><ul>{numbers.map((n) => <li key={n.id}>{n.did} — {n.channels} ch (in:{n.inbound_enabled ? "Y" : "N"}, out:{n.outbound_enabled ? "Y" : "N"})</li>)}</ul></div>
   </section>;
 }
 

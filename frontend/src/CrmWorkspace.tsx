@@ -324,7 +324,10 @@ export function CrmWorkspace({ role, initialTab }: { role: Role; initialTab: "le
         <aside className="card modal-card" aria-label="Lead drawer">
           <div className="section-heading">
             <h3>{drawer.lead.patient_name} — {drawer.lead.stage}</h3>
-            <button className="button-subtle" onClick={() => setDrawer(null)}>Close</button>
+            <div className="inline-form">
+              {canWrite && <button className="button-primary" onClick={() => void api(`/api/clinic/leads/${encodeURIComponent(drawer.lead.id)}/call`, "POST").then(() => openLead(drawer.lead.id)).catch((c) => setError(c instanceof ApiError ? c.message : "Could not start call."))}>Call this lead</button>}
+              <button className="button-subtle" onClick={() => setDrawer(null)}>Close</button>
+            </div>
           </div>
           {canWrite && (
             <label>Stage

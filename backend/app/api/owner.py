@@ -13,6 +13,7 @@ from app.core.database import get_session
 from app.core.tenancy import CurrentIdentity, require_role
 from app.models.clinic_setup import AgentTemplate
 from app.models.identity import AuditLog, Clinic, Membership, User
+from app.models.voice_calls import PhoneNumber
 from app.services.templates import CALL_TYPES, seed_clinic_defaults
 
 router = APIRouter(prefix="/owner", tags=["owner"])
@@ -52,6 +53,22 @@ class TemplateUpdateBody(BaseModel):
     prompt_text: str = Field(min_length=10, max_length=8000)
     tools: list[str] = Field(default_factory=list, max_length=30)
     outcomes: list[str] = Field(default_factory=list, max_length=30)
+
+
+class PhoneNumberBody(BaseModel):
+    did: str = Field(min_length=8, max_length=32)
+    clinic_id: str | None = Field(default=None, min_length=36, max_length=36)
+    channels: int = Field(default=1, ge=1, le=100)
+    inbound_enabled: bool = True
+    outbound_enabled: bool = True
+
+
+class PhoneNumberUpdateBody(BaseModel):
+    clinic_id: str | None = Field(default=None, min_length=36, max_length=36)
+    channels: int | None = Field(default=None, ge=1, le=100)
+    inbound_enabled: bool | None = None
+    outbound_enabled: bool | None = None
+    active: bool | None = None
 
 
 def clinic_json(clinic: Clinic) -> dict:
@@ -200,3 +217,67 @@ async def update_clinic_template(
         "tools": tpl.tools,
         "outcomes": tpl.outcomes,
     }
+
+
+def _phone_json(num: PhoneNumber) -> dict:
+    return {
+        "id": num.id,
+        "did": num.did,
+        "clinic_id": num.clinic_id,
+        "channels": num.channels,
+        "inbound_enabled": num.inbound_enabled,
+        "outbound_enabled": num.outbound_enabled,
+        "active": num.active,
+    }
+
+
+@router.get("/phone-numbers")
+async def list_phone_numbers(identity: CurrentIdentity, db: Db) -> dict:
+    require_role(identity, "platform_owner")
+    rows = (await db.execute(select(PhoneNumber).order_by(PhoneNumber.did))).scalars()
+    return {"items": [_phone_json(n) for n in rows]}
+
+
+@router.post("/phone-numbers", status_code=201, dependencies=[Depends(require_csrf)])
+async def create_phone_number(body: PhoneNumberBody, identity: CurrentIdentity, db: Db) -> dict:
+    require_role(identity, "platform_owner")
+    if body.clinic_id is not None and await db.get(Clinic, body.clinic_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clinic not found")
+    num = PhoneNumber(
+        did=body.did.strip(),
+        clinic_id=body.clinic_id,
+        channels=body.channels,
+        inbound_enabled=body.inbound_enabled,
+        outbound_enabled=body.outbound_enabled,
+    )
+    try:
+        db.add(num)
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "DID already exists") from exc
+    return _phone_json(num)
+
+
+@router.patch("/phone-numbers/{number_id}", dependencies=[Depends(require_csrf)])
+async def update_phone_number(
+    number_id: str, body: PhoneNumberUpdateBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, "platform_owner")
+    num = await db.get(PhoneNumber, number_id)
+    if num is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Phone number not found")
+    if body.clinic_id is not None:
+        if await db.get(Clinic, body.clinic_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Clinic not found")
+        num.clinic_id = body.clinic_id
+    if body.channels is not None:
+        num.channels = body.channels
+    if body.inbound_enabled is not None:
+        num.inbound_enabled = body.inbound_enabled
+    if body.outbound_enabled is not None:
+        num.outbound_enabled = body.outbound_enabled
+    if body.active is not None:
+        num.active = body.active
+    await db.commit()
+    return _phone_json(num)

@@ -15,7 +15,10 @@ import re
 
 import aiohttp
 
-from config import settings
+try:
+    from app.core.config import settings
+except ImportError:  # pragma: no cover - legacy flat import fallback
+    from config import settings
 
 logger = logging.getLogger("voicelink_client")
 

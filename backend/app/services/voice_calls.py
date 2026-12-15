@@ -1,0 +1,207 @@
+import hashlib
+import hmac
+import json
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
+from app.core.auth import signing_key
+from app.core.crypto import decrypt_text, encrypt_text
+from app.models.identity import Clinic
+from app.models.voice_calls import Call, PhoneNumber
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+ACTIVE_CALL_STATUSES = ("queued", "ringing", "in_progress")
+TERMINAL_CALL_STATUSES = ("completed", "failed", "no_answer", "busy", "cancelled")
+
+
+class AdmissionError(ValueError):
+    pass
+
+
+def hook_signature(call_id: str) -> str:
+    return hmac.new(signing_key().encode(), f"voicelink:{call_id}".encode(), hashlib.sha256).hexdigest()
+
+
+def verify_hook_signature(call_id: str, provided: str | None) -> bool:
+    if not provided:
+        return False
+    return hmac.compare_digest(hook_signature(call_id), provided)
+
+
+def recording_s3_key(clinic_id: str, call_id: str, now: datetime | None = None) -> str:
+    dt = now or datetime.now(UTC)
+    return f"{clinic_id}/{dt.year:04d}/{dt.month:02d}/{call_id}.wav"
+
+
+async def _clinic_concurrency_usage(db: AsyncSession, clinic_id: str) -> int:
+    count = await db.scalar(
+        select(func.count())
+        .select_from(Call)
+        .where(Call.clinic_id == clinic_id, Call.status.in_(ACTIVE_CALL_STATUSES))
+    )
+    return int(count or 0)
+
+
+async def admit_outbound_call(
+    db: AsyncSession,
+    *,
+    clinic_id: str,
+    lead_id: str | None = None,
+    patient_id: str | None = None,
+    call_type: str = "new_lead",
+    phone_number_id: str | None = None,
+) -> Call:
+    clinic = await db.get(Clinic, clinic_id)
+    if clinic is None or not clinic.enabled:
+        raise AdmissionError("Clinic is not active")
+
+    numbers_stmt = select(PhoneNumber).where(
+        PhoneNumber.clinic_id == clinic_id,
+        PhoneNumber.active.is_(True),
+        PhoneNumber.outbound_enabled.is_(True),
+    )
+    if phone_number_id:
+        numbers_stmt = numbers_stmt.where(PhoneNumber.id == phone_number_id)
+    numbers = list((await db.execute(numbers_stmt.order_by(PhoneNumber.created_at))).scalars())
+    if not numbers:
+        raise AdmissionError("No outbound phone number assigned to clinic")
+
+    total_cap = sum(n.channels for n in numbers)
+    if await _clinic_concurrency_usage(db, clinic_id) >= total_cap:
+        raise AdmissionError("Clinic outbound concurrency limit reached")
+
+    chosen = numbers[0]
+    call = Call(
+        clinic_id=clinic_id,
+        lead_id=lead_id,
+        patient_id=patient_id,
+        phone_number_id=chosen.id,
+        direction="outbound",
+        call_type=call_type,
+        status="queued",
+    )
+    db.add(call)
+    await db.flush()
+    call.recording_key = recording_s3_key(clinic_id, call.id)
+    return call
+
+
+async def admit_inbound_call(
+    db: AsyncSession,
+    *,
+    did: str,
+    voicelink_call_sid: str | None = None,
+) -> Call:
+    clean_did = "".join(ch for ch in did if ch.isdigit())
+    number = (
+        await db.execute(
+            select(PhoneNumber).where(
+                PhoneNumber.did.in_([did, clean_did, f"+{clean_did}"]),
+                PhoneNumber.active.is_(True),
+                PhoneNumber.inbound_enabled.is_(True),
+                PhoneNumber.clinic_id.is_not(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if number is None or number.clinic_id is None:
+        raise AdmissionError("DID not assigned for inbound calls")
+
+    clinic = await db.get(Clinic, number.clinic_id)
+    if clinic is None or not clinic.enabled:
+        raise AdmissionError("Clinic is not active")
+
+    total_cap = await db.scalar(
+        select(func.coalesce(func.sum(PhoneNumber.channels), 0)).where(
+            PhoneNumber.clinic_id == clinic.id,
+            PhoneNumber.active.is_(True),
+            PhoneNumber.inbound_enabled.is_(True),
+        )
+    )
+    if await _clinic_concurrency_usage(db, clinic.id) >= int(total_cap or 0):
+        raise AdmissionError("Clinic inbound concurrency limit reached")
+
+    call = Call(
+        clinic_id=clinic.id,
+        phone_number_id=number.id,
+        direction="inbound",
+        call_type="inbound",
+        status="in_progress",
+        voicelink_call_sid=voicelink_call_sid,
+    )
+    db.add(call)
+    await db.flush()
+    call.recording_key = recording_s3_key(clinic.id, call.id)
+    return call
+
+
+async def apply_webhook_status(
+    db: AsyncSession,
+    *,
+    call_id: str,
+    status_str: str,
+    duration_sec: int = 0,
+    call_sid: str | None = None,
+) -> Call | None:
+    call = await db.get(Call, call_id)
+    if call is None:
+        return None
+    normalized = status_str.strip().lower()
+    allowed = set(ACTIVE_CALL_STATUSES) | set(TERMINAL_CALL_STATUSES)
+    if normalized in allowed:
+        call.status = normalized
+    if duration_sec >= 0:
+        call.duration_sec = duration_sec
+    if call_sid:
+        call.voicelink_call_sid = call_sid
+    if call.status in TERMINAL_CALL_STATUSES and call.ended_at is None:
+        call.ended_at = datetime.now(UTC)
+    return call
+
+
+async def release_stale_calls(db: AsyncSession, *, ring_timeout_sec: int = 45) -> int:
+    cutoff = datetime.now(UTC) - timedelta(seconds=ring_timeout_sec + 60)
+    stale = list(
+        (
+            await db.execute(
+                select(Call).where(
+                    Call.status.in_(("queued", "ringing")),
+                    Call.created_at <= cutoff,
+                )
+            )
+        ).scalars()
+    )
+    now = datetime.now(UTC)
+    for call in stale:
+        call.status = "no_answer"
+        call.ended_at = now
+        call.outcome = call.outcome or "no_answer"
+    return len(stale)
+
+
+def save_call_transcript(call: Call, turns: list[dict]) -> None:
+    call.transcript_enc = encrypt_text(json.dumps(turns, ensure_ascii=False))
+
+
+def load_call_transcript(call: Call) -> list[dict]:
+    if not call.transcript_enc:
+        return []
+    return json.loads(decrypt_text(call.transcript_enc))
+
+
+class VoicePipelineSession:
+    """Healthcare-only voice pipeline wrapper accepting prompt, tools, and executor."""
+
+    def __init__(
+        self,
+        *,
+        system_prompt: str,
+        tool_definitions: list[dict],
+        tool_executor: Callable[[str, dict], Awaitable[dict]],
+    ) -> None:
+        self.system_prompt = system_prompt
+        self.tool_definitions = tool_definitions
+        self.tool_executor = tool_executor
+
+    async def execute_tool(self, name: str, args: dict) -> dict:
+        return await self.tool_executor(name, args)

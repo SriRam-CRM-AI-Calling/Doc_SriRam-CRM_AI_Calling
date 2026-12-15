@@ -1,5 +1,11 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M6 Voice core port & M7 Healthcare AI brain
+- Added `phone_numbers` and `calls` tables; `calls.transcript_enc` is Fernet-encrypted at rest and all clinic call/lead routes filter by `clinic_id` (cross-clinic access returns 404).
+- Enforced HMAC `hook_key` verification on `/api/voicelink/webhook` and `/api/voicelink/stream`, per-clinic concurrency caps, and `opted_out`/`dnd` blocking (`409`) before dialing leads.
+- Enforced `clinic_id` scoping on all 12 AI healthcare tools (`backend/app/ai/tools/healthcare_tools.py`), live red-flag emergency escalation (`112` default + clinic instructions), and fixed safe reply for medicine/dose/diagnosis questions.
+- Documented LLM, Jev/Clef, and CDM/Clairic safety boundaries in `docs/AI_CALLING_MODELS.md` (schema format != factual accuracy; DB validation required).
+
 ## 2026-12-15 — M5 AWS staging deploy
 - Added `infra/docker-compose.prod.yml` and `infra/Caddyfile` with automatic HTTPS, security headers (`HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), internal-only `postgres`/`api`/`worker` network, and log redaction for `Cookie`, `Set-Cookie`, `Authorization`, and `X-CSRF-Token`.
 - Added `infra/iam/s3-backup-policy.json` scoped strictly to the private S3 bucket and `infra/scripts/backup_pg_to_s3.sh` using SSE-S3 (`AES256`) and 14-day retention.
