@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M13 Automation flows (Part A & Part B)
+- Added `clinic_tasks` and `doctor_alerts` (`0012_m13_automation_flows.py`); all automation routes (`/api/clinic/doctors/{id}/delay-broadcast`, `/api/clinic/automations/*`, `/api/clinic/tasks/*`, `/api/clinic/alerts`) require clinic-scoped authentication, role checks, and CSRF on writes (cross-clinic task/alert access returns empty/404).
+- Enforced per-clinic flow toggles and `delay` WhatsApp-read suppression in `check_dial_compliance` before dialing.
+- Post-care check-ins with `pain > 7`, bleeding, or red-flag keywords immediately create an urgent `DoctorAlert` and `ClinicTask` without diagnosing or recommending medicines.
+
 ## 2026-12-15 — M12 Inbound AI receptionist
 - Enforced HMAC `hook_key` (`inbound_hook_signature(did)`) verification on `POST /api/voicelink/inbound`; invalid signatures are rejected with `403 Forbidden`.
 - Scoped caller lookup (`phone_lookup_hash(clinic_id, e164)`) and upcoming appointment queries strictly by the DID's authenticated `clinic_id`.

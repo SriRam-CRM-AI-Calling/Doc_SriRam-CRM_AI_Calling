@@ -196,6 +196,7 @@ async def book_appointment(
     source: str = "staff",
     lead_id: str | None = None,
     branch_id: str | None = None,
+    service_id: str | None = None,
 ) -> Appointment:
     doctor = (
         await db.execute(
@@ -241,6 +242,7 @@ async def book_appointment(
         branch_id=branch_id or sched_branch_id,
         patient_id=patient.id,
         lead_id=lead.id if lead else None,
+        service_id=service_id,
         slot_start=utc_start,
         slot_end=utc_end,
         status="booked",
@@ -334,6 +336,7 @@ async def mark_visited(
     if appt is None:
         raise NotFoundError("Appointment not found")
     appt.status = "visited"
+    appt.visited_at = datetime.now(UTC)
     if appt.lead_id:
         lead = (
             await db.execute(
@@ -432,6 +435,7 @@ async def register_walk_in(
         lead_id=lead.id,
     )
     appt.status = "visited"
+    appt.visited_at = datetime.now(UTC)
     await _set_lead_stage(
         db,
         clinic_id=clinic_id,

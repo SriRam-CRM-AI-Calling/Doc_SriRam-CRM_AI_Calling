@@ -23,6 +23,11 @@ type ClinicSettingsPayload = {
   map_link: string;
   whatsapp_enabled: boolean;
   inbound_mode?: "always_ai" | "after_hours_only" | "when_staff_busy";
+  reminder_enabled?: boolean;
+  delay_enabled?: boolean;
+  post_care_enabled?: boolean;
+  review_enabled?: boolean;
+  recall_enabled?: boolean;
 };
 
 const STEPS = [
@@ -65,6 +70,11 @@ export function ClinicSetupWizard() {
     map_link: "",
     whatsapp_enabled: true,
     inbound_mode: "always_ai",
+    reminder_enabled: true,
+    delay_enabled: true,
+    post_care_enabled: true,
+    review_enabled: true,
+    recall_enabled: true,
   });
 
   const [branchName, setBranchName] = useState("");
@@ -284,6 +294,11 @@ export function ClinicSetupWizard() {
             <label>Emergency number<input required value={settings.emergency_number} onChange={(e) => setSettings({ ...settings, emergency_number: e.target.value })} /></label>
             <label>Transfer number<input value={settings.transfer_number} onChange={(e) => setSettings({ ...settings, transfer_number: e.target.value })} /></label>
             <label>Inbound AI mode<select value={settings.inbound_mode ?? "always_ai"} onChange={(e) => setSettings({ ...settings, inbound_mode: e.target.value as "always_ai" | "after_hours_only" | "when_staff_busy" })}><option value="always_ai">Always AI</option><option value="after_hours_only">After hours only</option><option value="when_staff_busy">When staff busy</option></select></label>
+            <label><input type="checkbox" checked={settings.reminder_enabled ?? true} onChange={(e) => setSettings({ ...settings, reminder_enabled: e.target.checked })} /> Reminders</label>
+            <label><input type="checkbox" checked={settings.delay_enabled ?? true} onChange={(e) => setSettings({ ...settings, delay_enabled: e.target.checked })} /> Delay broadcast</label>
+            <label><input type="checkbox" checked={settings.post_care_enabled ?? true} onChange={(e) => setSettings({ ...settings, post_care_enabled: e.target.checked })} /> Post-care</label>
+            <label><input type="checkbox" checked={settings.review_enabled ?? true} onChange={(e) => setSettings({ ...settings, review_enabled: e.target.checked })} /> Reviews</label>
+            <label><input type="checkbox" checked={settings.recall_enabled ?? true} onChange={(e) => setSettings({ ...settings, recall_enabled: e.target.checked })} /> Recall</label>
             <button className="button-primary" disabled={busy}>Save AI settings</button>
           </form>
           <div className="inline-form">

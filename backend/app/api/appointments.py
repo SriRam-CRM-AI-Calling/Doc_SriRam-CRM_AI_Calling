@@ -36,6 +36,7 @@ class BookBody(BaseModel):
     patient_id: str = Field(min_length=36, max_length=36)
     lead_id: str | None = Field(default=None, min_length=36, max_length=36)
     branch_id: str | None = Field(default=None, min_length=36, max_length=36)
+    service_id: str | None = Field(default=None, min_length=36, max_length=36)
     slot_start: datetime
     source: Literal["ai_call", "staff", "walk_in"] = "staff"
 
@@ -115,6 +116,7 @@ async def create_appointment(body: BookBody, identity: CurrentIdentity, db: Db) 
             source=body.source,
             lead_id=body.lead_id,
             branch_id=body.branch_id,
+            service_id=body.service_id,
         )
         await db.commit()
     except NotFoundError as exc:

@@ -34,6 +34,14 @@ def default_clinic_settings() -> dict:
         "map_link": "",
         "whatsapp_enabled": True,
         "inbound_mode": "always_ai",
+        "reminder_enabled": True,
+        "reminder_hours_before": 3,
+        "delay_enabled": True,
+        "delay_whatsapp_wait_minutes": 10,
+        "post_care_enabled": True,
+        "review_enabled": True,
+        "review_hours_after": 2,
+        "recall_enabled": True,
     }
 
 

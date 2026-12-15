@@ -44,6 +44,7 @@ export function CalendarWorkspace({ role }: { role: Role }) {
   const [walkName, setWalkName] = useState("");
   const [walkPhone, setWalkPhone] = useState("");
   const [walkSlot, setWalkSlot] = useState("");
+  const [delayMinutes, setDelayMinutes] = useState(30);
   const [error, setError] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
 
@@ -147,6 +148,19 @@ export function CalendarWorkspace({ role }: { role: Role }) {
     }
   }
 
+  async function submitDelayBroadcast() {
+    if (!doctorId) return;
+    try {
+      const res = await api<{ count: number }>(`/api/clinic/doctors/${encodeURIComponent(doctorId)}/delay-broadcast`, "POST", {
+        delay_minutes: delayMinutes,
+        for_date: startDate,
+      });
+      setStatusMsg(`Delay broadcast queued for ${res.count} appointment(s).`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not broadcast delay.");
+    }
+  }
+
   return (
     <section className="content-area" aria-label="Appointments calendar">
       <div className="section-heading">
@@ -161,6 +175,12 @@ export function CalendarWorkspace({ role }: { role: Role }) {
           <input aria-label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           <button className={mode === "day" ? "button-primary" : "button-subtle"} onClick={() => setMode("day")}>Day</button>
           <button className={mode === "week" ? "button-primary" : "button-subtle"} onClick={() => setMode("week")}>Week</button>
+          {canWrite && doctorId && (
+            <>
+              <input aria-label="Delay minutes" type="number" min={5} max={240} value={delayMinutes} onChange={(e) => setDelayMinutes(Number(e.target.value))} style={{ width: "4.5rem" }} />
+              <button type="button" className="button-subtle" onClick={() => void submitDelayBroadcast()}>Delay by X minutes</button>
+            </>
+          )}
         </div>
       </div>
 

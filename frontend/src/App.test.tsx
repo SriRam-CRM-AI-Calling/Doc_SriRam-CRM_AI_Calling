@@ -115,6 +115,7 @@ test("clinic_admin can open onboarding wizard and preview merged AI prompt", asy
   expect(await screen.findByRole("heading", { name: "Clinic setup" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "5. AI agent" }));
   expect(screen.getByLabelText("Inbound AI mode")).toBeInTheDocument();
+  expect(screen.getByLabelText("Reminders")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
   expect(await screen.findByText("MERGED_LAYER_1_2_3")).toBeInTheDocument();
 });
@@ -144,6 +145,7 @@ test("receptionist can open Appointments calendar and see available slots", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Appointments" }));
   expect(await screen.findByRole("heading", { name: "Calendar" })).toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "2026-12-21 10:00" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delay by X minutes" })).toBeInTheDocument();
 });
 
 test("receptionist can trigger Call this lead from lead drawer", async () => {

@@ -44,6 +44,14 @@ class SettingsBody(BaseModel):
     map_link: str = Field(default="", max_length=300)
     whatsapp_enabled: bool = True
     inbound_mode: Literal["always_ai", "after_hours_only", "when_staff_busy"] = "always_ai"
+    reminder_enabled: bool = True
+    reminder_hours_before: int = Field(default=3, ge=1, le=48)
+    delay_enabled: bool = True
+    delay_whatsapp_wait_minutes: int = Field(default=10, ge=1, le=60)
+    post_care_enabled: bool = True
+    review_enabled: bool = True
+    review_hours_after: int = Field(default=2, ge=1, le=48)
+    recall_enabled: bool = True
 
     @field_validator("calling_window_start", "calling_window_end")
     @classmethod
@@ -70,6 +78,7 @@ class ServiceBody(BaseModel):
     specialty: str = Field(min_length=2, max_length=120)
     fee_min: int = Field(ge=0, le=10_000_000)
     fee_max: int = Field(ge=0, le=10_000_000)
+    post_care_after_hours: int | None = Field(default=None, ge=1, le=336)
 
     @field_validator("fee_max")
     @classmethod
@@ -278,6 +287,7 @@ async def list_services(identity: CurrentIdentity, db: Db) -> dict:
                 "specialty": s.specialty,
                 "fee_min": s.fee_min,
                 "fee_max": s.fee_max,
+                "post_care_after_hours": s.post_care_after_hours,
                 "active": s.active,
             }
             for s in rows
@@ -295,6 +305,7 @@ async def create_service(body: ServiceBody, identity: CurrentIdentity, db: Db) -
         specialty=body.specialty.strip(),
         fee_min=body.fee_min,
         fee_max=body.fee_max,
+        post_care_after_hours=body.post_care_after_hours,
     )
     db.add(svc)
     await db.commit()
@@ -304,6 +315,7 @@ async def create_service(body: ServiceBody, identity: CurrentIdentity, db: Db) -
         "specialty": svc.specialty,
         "fee_min": svc.fee_min,
         "fee_max": svc.fee_max,
+        "post_care_after_hours": svc.post_care_after_hours,
         "active": svc.active,
     }
 

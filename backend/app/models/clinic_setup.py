@@ -75,6 +75,7 @@ class Service(Base):
     specialty: Mapped[str] = mapped_column(String(120), nullable=False)
     fee_min: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     fee_max: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    post_care_after_hours: Mapped[int | None] = mapped_column(Integer)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

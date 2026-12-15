@@ -6,6 +6,7 @@ from app.models.clinic_setup import ClinicSettings
 from app.models.crm import Patient
 from app.models.identity import Clinic
 from app.models.queue import CallJob, Campaign, DndNumber
+from app.models.whatsapp import WhatsAppMessage
 from app.services.appointments import IST
 from app.services.templates import default_clinic_settings
 from app.services.voice_calls import AdmissionError, admit_outbound_call
@@ -140,6 +141,16 @@ async def check_dial_compliance(
         return False, "max_attempts_reached", None
 
     cfg = await _clinic_cfg(db, job.clinic_id)
+    if job.job_type in ("reminder", "delay", "post_care", "review", "recall") and not cfg.get(
+        f"{job.job_type}_enabled", True
+    ):
+        return False, "flow_disabled", None
+    if job.job_type == "delay":
+        wa_id = (job.payload_json or {}).get("whatsapp_message_id")
+        if wa_id:
+            wa_msg = await db.get(WhatsAppMessage, wa_id)
+            if wa_msg is not None and wa_msg.status == "read":
+                return False, "whatsapp_read", None
     if not is_inside_calling_window(cfg, now_utc):
         return False, "outside_window", next_window_start(cfg, now_utc)
     return True, None, None
@@ -215,7 +226,7 @@ async def process_queue_batch(
             db, job=job, now_utc=now, wallet_ok_fn=wallet_ok_fn
         )
         if not ok:
-            if reason in ("clinic_disabled", "dnd_or_opted_out"):
+            if reason in ("clinic_disabled", "dnd_or_opted_out", "flow_disabled", "whatsapp_read"):
                 job.status = "cancelled"
                 job.last_error = reason
                 cancelled += 1
@@ -234,13 +245,21 @@ async def process_queue_batch(
                 deferred += 1
             continue
 
+        call_type = (
+            job.job_type
+            if job.job_type in ("new_lead", "reminder", "delay", "post_care", "review", "recall")
+            else "reminder"
+        )
+        if job.job_type == "campaign":
+            camp = await db.get(Campaign, job.campaign_id) if job.campaign_id else None
+            call_type = (camp.filter_json or {}).get("call_type", "new_lead") if camp else "new_lead"
         try:
             call = await admit_outbound_call(
                 db,
                 clinic_id=job.clinic_id,
                 lead_id=job.lead_id,
                 patient_id=job.patient_id,
-                call_type="new_lead" if job.job_type != "callback" else "reminder",
+                call_type=call_type,
             )
         except AdmissionError as exc:
             job.status = "pending"

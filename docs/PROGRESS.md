@@ -1,7 +1,19 @@
 # Project Progress
 
-## Current module: M12 Inbound AI receptionist
-Status: M12 complete and locally verified on branch `feat/m12-inbound-receptionist`; M13+ remain pending
+## Current module: M13 Automation flows (Part A & Part B)
+Status: M13 complete and locally verified on branch `feat/m13-automation-flows`; M14+ remain pending
+
+### M13 implemented
+- Added `0012_m13_automation_flows.py` (`services.post_care_after_hours`, `appointments.service_id` & `visited_at`, `call_jobs.appointment_id` & `payload_json` + expanded `ck_call_jobs_type`, `clinic_tasks`, `doctor_alerts`).
+- Added per-clinic flow toggles & timings (`reminder_enabled`, `reminder_hours_before`, `delay_enabled`, `delay_whatsapp_wait_minutes`, `post_care_enabled`, `review_enabled`, `review_hours_after`, `recall_enabled`) to `default_clinic_settings`, `SettingsBody`, and `ClinicSetupWizard.tsx`.
+- Built `backend/app/services/automations.py`, `backend/app/api/automations.py`, and worker/compliance integration (`backend/app/workers/main.py`, `backend/app/services/queue_compliance.py`):
+  - **M13-A**: `schedule_due_reminders` (N hours before appointment, default 3 h) and `POST /api/clinic/doctors/{doctor_id}/delay-broadcast` (WhatsApp first, AI `delay` call if unread after 10 min, cancelled as `whatsapp_read` if already read).
+  - **M13-B**: `schedule_visit_followups` (2 h review + `post_care_after_hours` post-care), `handle_post_care_checkin` (`pain > 7` / bleeding / red flag -> `DoctorAlert` + `ClinicTask`), `handle_review_rating` (`4-5` -> WhatsApp `review_link`, `1-3` -> private complaint `ClinicTask`), and `create_recall_campaign` (inactive > N days / service filter).
+- Added "Delay by X minutes" broadcast control to `frontend/src/CalendarWorkspace.tsx`.
+- Verified Ruff (`0 remaining`), backend `pytest` (`45 passed, 1 skipped` including `test_automations.py`), frontend Vitest (`15 passed`), and `tsc -b && vite build`.
+
+## Previous module: M12 Inbound AI receptionist
+Status: M12 complete and locally verified on branch `feat/m12-inbound-receptionist` (`ec17112`)
 
 ### M12 implemented
 - Added `inbound_mode` (`always_ai` | `after_hours_only` | `when_staff_busy`) to `default_clinic_settings`, `SettingsBody` (`backend/app/api/clinic_setup.py`), and Step 5 (`5. AI agent`) of `frontend/src/ClinicSetupWizard.tsx`.

@@ -45,10 +45,12 @@ class Appointment(Base):
     branch_id: Mapped[str | None] = mapped_column(ForeignKey("branches.id"))
     patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), nullable=False, index=True)
     lead_id: Mapped[str | None] = mapped_column(ForeignKey("leads.id"), index=True)
+    service_id: Mapped[str | None] = mapped_column(ForeignKey("services.id"), index=True)
     slot_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     slot_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="booked", nullable=False)
     source: Mapped[str] = mapped_column(String(32), default="staff", nullable=False)
+    visited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
