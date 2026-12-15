@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 import aiohttp
-from app.core.crypto import decrypt_text
+from app.core.crypto import decrypt_text, encrypt_text
 from app.models.identity import Clinic
 from app.models.platform_api import (
     ApiKey,
@@ -161,12 +161,19 @@ async def enqueue_outbound_event(
         events = hook.events or []
         if events and event_type not in events:
             continue
+        full_payload = {"event": event_type, "data": payload}
+        minimal_refs = {
+            k: payload[k]
+            for k in ("patient_id", "call_id", "appointment_id")
+            if isinstance(payload, dict) and k in payload and payload[k] is not None
+        }
         db.add(
             OutboundWebhookDelivery(
                 clinic_id=clinic_id,
                 webhook_id=hook.id,
                 event_type=event_type,
-                payload_json={"event": event_type, "data": payload},
+                payload_json={"event": event_type, "data": minimal_refs},
+                payload_enc=encrypt_text(json.dumps(full_payload, separators=(",", ":"), sort_keys=True)),
                 status="pending",
                 next_retry_at=now,
             )
@@ -245,7 +252,11 @@ async def process_outbound_webhooks(
             d.last_error = "webhook_inactive"
             failed += 1
             continue
-        body = json.dumps(d.payload_json, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        if d.payload_enc:
+            decoded_payload = json.loads(decrypt_text(d.payload_enc))
+        else:
+            decoded_payload = d.payload_json
+        body = json.dumps(decoded_payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
         sig = sign_webhook_payload(decrypt_text(hook.secret_enc), body)
         headers = {
             "Content-Type": "application/json",
@@ -277,18 +288,28 @@ async def process_outbound_webhooks(
     return {"claimed": len(deliveries), "delivered": delivered, "retried": retried, "failed": failed}
 
 
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+ALLOWED_GOOGLE_TOKEN_URIS = {
+    "https://oauth2.googleapis.com/token",
+    "https://accounts.google.com/o/oauth2/token",
+}
+
+
 async def _append_google_sheet_row(
     spreadsheet_id: str, sheet_name: str, creds: dict, row_values: list[str]
 ) -> bool:
     import base64
     import time as _time
+    from urllib.parse import quote
 
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
 
     client_email = creds.get("client_email")
     private_key_pem = creds.get("private_key")
-    token_uri = creds.get("token_uri") or "https://oauth2.googleapis.com/token"
+    supplied_token_uri = str(creds.get("token_uri") or "").strip()
+    if supplied_token_uri and supplied_token_uri not in ALLOWED_GOOGLE_TOKEN_URIS:
+        return False
     if not client_email or not private_key_pem:
         return False
 
@@ -300,7 +321,7 @@ async def _append_google_sheet_row(
             {
                 "iss": client_email,
                 "scope": "https://www.googleapis.com/auth/spreadsheets",
-                "aud": token_uri,
+                "aud": GOOGLE_TOKEN_URL,
                 "exp": now + 3600,
                 "iat": now,
             }
@@ -314,11 +335,12 @@ async def _append_google_sheet_row(
     timeout = aiohttp.ClientTimeout(total=10)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         async with session.post(
-            token_uri,
+            GOOGLE_TOKEN_URL,
             data={
                 "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
                 "assertion": assertion,
             },
+            allow_redirects=False,
         ) as tok_resp:
             if tok_resp.status != 200:
                 return False
@@ -326,14 +348,17 @@ async def _append_google_sheet_row(
             access_token = token_data.get("access_token")
             if not access_token:
                 return False
+        encoded_id = quote(spreadsheet_id, safe="")
+        encoded_sheet = quote(sheet_name, safe="")
         sheets_url = (
-            f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}"
-            f"/values/{sheet_name}!A:H:append?valueInputOption=USER_ENTERED"
+            f"https://sheets.googleapis.com/v4/spreadsheets/{encoded_id}"
+            f"/values/{encoded_sheet}!A:H:append?valueInputOption=USER_ENTERED"
         )
         async with session.post(
             sheets_url,
             json={"values": [row_values]},
             headers={"Authorization": f"Bearer {access_token}"},
+            allow_redirects=False,
         ) as resp:
             return 200 <= resp.status < 300
 

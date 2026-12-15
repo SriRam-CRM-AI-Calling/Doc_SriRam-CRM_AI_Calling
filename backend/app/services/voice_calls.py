@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 from app.core.auth import signing_key
 from app.core.crypto import decrypt_text, encrypt_text
 from app.models.identity import Clinic
-from app.models.voice_calls import Call, PhoneNumber
-from sqlalchemy import func, select
+from app.models.voice_calls import Call, PhoneNumber, WebhookReplayEvent
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 ACTIVE_CALL_STATUSES = ("queued", "ringing", "in_progress")
@@ -43,6 +44,57 @@ def verify_inbound_hook_signature(did: str, provided: str | None) -> bool:
 _SEEN_WEBHOOK_EVENTS: dict[str, float] = {}
 
 
+def create_stream_token(target_id: str, *, kind: str = "outbound", ttl_sec: int = 900) -> str:
+    import time
+
+    exp = int(time.time()) + ttl_sec
+    mac = hmac.new(
+        signing_key().encode("utf-8"),
+        f"voicelink-stream:{kind}:{target_id}:{exp}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{exp}.{mac}"
+
+
+def verify_stream_token(target_id: str, provided: str | None, *, kind: str = "outbound") -> bool:
+    import time
+
+    if not provided or "." not in provided:
+        return False
+    exp_str, _, mac = provided.partition(".")
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    expected = hmac.new(
+        signing_key().encode("utf-8"),
+        f"voicelink-stream:{kind}:{target_id}:{exp}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, mac.strip().lower())
+
+
+def _verify_raw_hmac(*, raw_body: bytes, signature: str, timestamp: str, max_skew_sec: int) -> tuple[bool, int]:
+    import time
+
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False, 0
+    now_ts = int(time.time())
+    if abs(now_ts - ts) > max_skew_sec:
+        return False, ts
+    from app.core.config import settings
+
+    secret = settings.VOICELINK_API_TOKEN or signing_key()
+    signed_payload = f"{timestamp}.".encode() + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+    provided = signature.removeprefix("sha256=")
+    return hmac.compare_digest(expected, provided.strip().lower()), ts
+
+
 def verify_voicelink_raw_signature(
     *,
     raw_body: bytes,
@@ -55,29 +107,62 @@ def verify_voicelink_raw_signature(
 
     if not signature or not timestamp:
         return False
-    try:
-        ts = int(timestamp)
-    except ValueError:
+    ok, ts = _verify_raw_hmac(
+        raw_body=raw_body, signature=signature, timestamp=timestamp, max_skew_sec=max_skew_sec
+    )
+    if not ok:
         return False
     now_ts = int(time.time())
-    if abs(now_ts - ts) > max_skew_sec:
+    expired = [k for k, exp in _SEEN_WEBHOOK_EVENTS.items() if exp < now_ts]
+    for k in expired:
+        _SEEN_WEBHOOK_EVENTS.pop(k, None)
+    body_digest = hashlib.sha256(f"{ts}.".encode() + raw_body).hexdigest()
+    if body_digest in _SEEN_WEBHOOK_EVENTS:
         return False
+    if event_id and f"evt:{event_id}" in _SEEN_WEBHOOK_EVENTS:
+        return False
+    _SEEN_WEBHOOK_EVENTS[body_digest] = now_ts + max_skew_sec
     if event_id:
-        expired = [k for k, exp in _SEEN_WEBHOOK_EVENTS.items() if exp < now_ts]
-        for k in expired:
-            _SEEN_WEBHOOK_EVENTS.pop(k, None)
-        if event_id in _SEEN_WEBHOOK_EVENTS:
-            return False
-    from app.core.config import settings
+        _SEEN_WEBHOOK_EVENTS[f"evt:{event_id}"] = now_ts + max_skew_sec
+    return True
 
-    secret = settings.VOICELINK_API_TOKEN or signing_key()
-    signed_payload = f"{timestamp}.".encode() + raw_body
-    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
-    provided = signature.removeprefix("sha256=")
-    if not hmac.compare_digest(expected, provided.strip().lower()):
+
+async def verify_voicelink_raw_signature_db(
+    db: AsyncSession,
+    *,
+    raw_body: bytes,
+    signature: str | None,
+    timestamp: str | None,
+    event_id: str | None = None,
+    max_skew_sec: int = 300,
+) -> bool:
+    if not signature or not timestamp:
         return False
+    ok, ts = _verify_raw_hmac(
+        raw_body=raw_body, signature=signature, timestamp=timestamp, max_skew_sec=max_skew_sec
+    )
+    if not ok:
+        return False
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(seconds=max_skew_sec)
+    await db.execute(delete(WebhookReplayEvent).where(WebhookReplayEvent.expires_at < now))
+    body_digest = hashlib.sha256(f"{ts}.".encode() + raw_body).hexdigest()
+    keys = [f"sig:{body_digest}"]
     if event_id:
-        _SEEN_WEBHOOK_EVENTS[event_id] = now_ts + max_skew_sec
+        keys.append(f"evt:{event_id[:120]}")
+    try:
+        async with db.begin_nested():
+            for key in keys:
+                db.add(
+                    WebhookReplayEvent(
+                        provider="voicelink",
+                        event_key=key,
+                        expires_at=expires_at,
+                    )
+                )
+            await db.flush()
+    except IntegrityError:
+        return False
     return True
 
 
@@ -271,11 +356,13 @@ class VoicePipelineSession:
         tool_definitions: list[dict],
         tool_executor: Callable[[str, dict], Awaitable[dict]],
         on_caller_audio: Callable[[bytes], Awaitable[bytes | None]] | None = None,
+        on_close: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.system_prompt = system_prompt
         self.tool_definitions = tool_definitions
         self.tool_executor = tool_executor
         self.on_caller_audio = on_caller_audio
+        self.on_close = on_close
         self.bridge = None
         self.closed = False
         self.caller_audio_bytes = 0
@@ -306,4 +393,6 @@ class VoicePipelineSession:
 
     async def close(self) -> None:
         self.closed = True
+        if self.on_close is not None:
+            await self.on_close()
         self.bridge = None

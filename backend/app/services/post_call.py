@@ -214,17 +214,23 @@ async def process_call_end(
                     )
     from app.services.platform_api import enqueue_outbound_event, export_call_to_sheet
 
+    webhook_extracted = {
+        k: v
+        for k, v in analysis.extracted.model_dump().items()
+        if v is not None
+    }
     await enqueue_outbound_event(
         db,
         clinic_id=call.clinic_id,
         event_type="call.completed",
         payload={
             "call_id": call.id,
+            "patient_id": call.patient_id,
             "direction": call.direction,
             "call_type": call.call_type,
             "outcome": call.outcome,
             "summary": analysis.summary,
-            "extracted": call.extracted,
+            "extracted": webhook_extracted,
             "recording_url": call.recording_key,
         },
     )

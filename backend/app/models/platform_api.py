@@ -62,6 +62,7 @@ class OutboundWebhookDelivery(Base):
     )
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    payload_enc: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     max_attempts: Mapped[int] = mapped_column(Integer, default=5, nullable=False)

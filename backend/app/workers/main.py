@@ -16,19 +16,22 @@ async def run_once() -> dict:
     async with SessionFactory() as db:
         reminders = await schedule_due_reminders(db)
         followups = await schedule_visit_followups(db)
+        await db.commit()
+    async with SessionFactory() as db:
         summary = await process_queue_batch(db)
+    async with SessionFactory() as db:
         released = await release_stale_calls(db)
         whatsapp_processed = await process_whatsapp_queue(db)
         webhooks_res = await process_outbound_webhooks(db)
         await db.commit()
-        return {
-            **summary,
-            "reminders_scheduled": reminders,
-            "followups_scheduled": followups,
-            "released_stale": released,
-            "whatsapp_processed": whatsapp_processed,
-            "webhooks_delivered": webhooks_res["delivered"],
-        }
+    return {
+        **summary,
+        "reminders_scheduled": reminders,
+        "followups_scheduled": followups,
+        "released_stale": released,
+        "whatsapp_processed": whatsapp_processed,
+        "webhooks_delivered": webhooks_res["delivered"],
+    }
 
 
 async def main() -> None:

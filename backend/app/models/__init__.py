@@ -28,7 +28,7 @@ from app.models.platform_api import (
     SheetConfig,
 )
 from app.models.queue import CallJob, Campaign, DndNumber
-from app.models.voice_calls import Call, Callback, PhoneNumber
+from app.models.voice_calls import Call, Callback, PhoneNumber, WebhookReplayEvent
 from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage, WhatsAppTemplate
 
 __all__ = [
@@ -68,6 +68,7 @@ __all__ = [
     "Wallet",
     "WalletLedger",
     "WebhookEndpoint",
+    "WebhookReplayEvent",
     "WhatsAppConfig",
     "WhatsAppMessage",
     "WhatsAppTemplate",

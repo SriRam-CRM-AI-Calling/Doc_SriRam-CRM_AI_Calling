@@ -3,15 +3,23 @@ from datetime import UTC, datetime, time, timedelta
 
 from app.core.crypto import decrypt_text, encrypt_text, normalize_indian_phone, phone_lookup_hash
 from app.models.clinic_setup import ClinicSettings
-from app.models.crm import Patient
+from app.models.crm import Lead, Patient
 from app.models.identity import Clinic
 from app.models.queue import CallJob, Campaign, DndNumber
+from app.models.voice_calls import Call, PhoneNumber
 from app.models.whatsapp import WhatsAppMessage
 from app.services.appointments import IST
 from app.services.templates import default_clinic_settings
-from app.services.voice_calls import AdmissionError, admit_outbound_call
+from app.services.voice_calls import (
+    TERMINAL_CALL_STATUSES,
+    AdmissionError,
+    admit_outbound_call,
+    create_stream_token,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+VERIFIED_CONSENT_SOURCES = ("form", "called_us", "walk_in", "staff_entered")
 
 
 def _parse_hhmm(value: str, fallback: tuple[int, int]) -> time:
@@ -141,6 +149,21 @@ async def check_dial_compliance(
     patient = await db.get(Patient, job.patient_id)
     if patient is None or await is_dnd(db, clinic_id=job.clinic_id, patient=patient):
         return False, "dnd_or_opted_out", None
+    lead = (
+        await db.execute(
+            select(Lead).where(
+                Lead.id == job.lead_id,
+                Lead.clinic_id == job.clinic_id,
+                Lead.patient_id == job.patient_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if (
+        lead is None
+        or lead.consent_source not in VERIFIED_CONSENT_SOURCES
+        or lead.consent_at is None
+    ):
+        return False, "missing_consent", None
     if job.attempts >= job.max_attempts:
         return False, "max_attempts_reached", None
 
@@ -220,19 +243,36 @@ async def process_queue_batch(
     wallet_ok_fn: Callable[[str], bool] | None = None,
     dial_fn: Callable[[CallJob, str], Awaitable[str | None]] | None = None,
 ) -> dict:
+    from app.core.config import settings
+    from app.voice.voicelink_client import voicelink_client
+
     now = now_utc or datetime.now(UTC)
+    # Phase 1: short DB transaction claims jobs, verifies consent/compliance, prepares dial payloads.
     jobs = await claim_due_jobs(db, limit=limit, now_utc=now)
     dialed = 0
     deferred = 0
     cancelled = 0
+    dial_specs: list[dict] = []
+
     for job in jobs:
         ok, reason, defer_until = await check_dial_compliance(
             db, job=job, now_utc=now, wallet_ok_fn=wallet_ok_fn
         )
         if not ok:
-            if reason in ("clinic_disabled", "dnd_or_opted_out", "flow_disabled", "whatsapp_read"):
+            if reason in (
+                "clinic_disabled",
+                "dnd_or_opted_out",
+                "flow_disabled",
+                "whatsapp_read",
+                "missing_consent",
+            ):
                 job.status = "cancelled"
                 job.last_error = reason
+                if job.call_id:
+                    existing_call = await db.get(Call, job.call_id)
+                    if existing_call is not None and existing_call.status not in TERMINAL_CALL_STATUSES:
+                        existing_call.status = "cancelled"
+                        existing_call.ended_at = now
                 cancelled += 1
             elif reason == "campaign_not_running":
                 job.status = "paused"
@@ -257,75 +297,148 @@ async def process_queue_batch(
         if job.job_type == "campaign":
             camp = await db.get(Campaign, job.campaign_id) if job.campaign_id else None
             call_type = (camp.filter_json or {}).get("call_type", "new_lead") if camp else "new_lead"
-        try:
-            call = await admit_outbound_call(
-                db,
-                clinic_id=job.clinic_id,
-                lead_id=job.lead_id,
-                patient_id=job.patient_id,
-                call_type=call_type,
-            )
-        except AdmissionError as exc:
+
+        call: Call | None = None
+        if job.call_id:
+            existing = await db.get(Call, job.call_id)
+            if existing is not None and existing.clinic_id == job.clinic_id:
+                if existing.status in TERMINAL_CALL_STATUSES:
+                    job.status = "completed" if existing.status == "completed" else "cancelled"
+                    job.last_error = f"call_{existing.status}"
+                    cancelled += 1
+                    continue
+                call = existing
+        if call is None:
+            try:
+                call = await admit_outbound_call(
+                    db,
+                    clinic_id=job.clinic_id,
+                    lead_id=job.lead_id,
+                    patient_id=job.patient_id,
+                    call_type=call_type,
+                )
+            except AdmissionError as exc:
+                job.status = "pending"
+                job.run_after = now + timedelta(minutes=1)
+                job.last_error = str(exc)[:250]
+                deferred += 1
+                continue
+
+        if dial_fn is None and not voicelink_client.configured():
+            call.status = "failed"
+            call.ended_at = now
             job.status = "pending"
-            job.run_after = now + timedelta(minutes=1)
-            job.last_error = str(exc)[:250]
+            job.run_after = now + timedelta(minutes=5)
+            job.last_error = "voicelink_not_configured"
+            job.call_id = call.id
             deferred += 1
             continue
 
+        payload_phone_enc = (job.payload_json or {}).get("phone_enc")
+        if payload_phone_enc:
+            customer_phone = decrypt_text(str(payload_phone_enc))
+        else:
+            patient = await db.get(Patient, job.patient_id)
+            customer_phone = decrypt_text(patient.phone_enc) if patient else ""
+        phone_num = await db.get(PhoneNumber, call.phone_number_id) if call.phone_number_id else None
+
         job.attempts += 1
         job.call_id = call.id
+        job.status = "processing"
         job.updated_at = now
-        dialed += 1
-        if dial_fn is not None:
-            patient = await db.get(Patient, job.patient_id)
-            phone = decrypt_text(patient.phone_enc) if patient else ""
-            outcome = await dial_fn(job, phone)
-            if outcome in ("no_answer", "busy"):
-                cfg = await _clinic_cfg(db, job.clinic_id)
-                schedule_retry(job, outcome=outcome, now_utc=now, cfg=cfg)
-            elif outcome:
-                job.status = "completed"
-        else:
-            from app.core.config import settings
-            from app.models.voice_calls import PhoneNumber
-            from app.services.voice_calls import hook_signature
-            from app.voice.voicelink_client import voicelink_client
+        dial_specs.append(
+            {
+                "job_id": job.id,
+                "clinic_id": job.clinic_id,
+                "call_id": call.id,
+                "did_number": phone_num.did if phone_num else "",
+                "customer_phone": customer_phone,
+                "job_snapshot": job,
+            }
+        )
 
-            if not voicelink_client.configured():
+    # Commit releases SKIP LOCKED row locks before performing any external HTTP calls.
+    await db.commit()
+
+    # Phase 2: Execute external provider requests with no DB locks held.
+    outcomes: list[tuple[dict, dict]] = []
+    http_base = settings.public_base_url.rstrip("/")
+    ws_base = (
+        settings.VOICELINK_WEBSOCKET_URL.rstrip("/")
+        if settings.VOICELINK_WEBSOCKET_URL
+        else http_base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+    )
+    for spec in dial_specs:
+        if dial_fn is not None:
+            try:
+                outcome = await dial_fn(spec["job_snapshot"], spec["customer_phone"])
+                outcomes.append((spec, {"mode": "dial_fn", "outcome": outcome}))
+            except (RuntimeError, ValueError, OSError, TimeoutError) as exc:
+                outcomes.append((spec, {"mode": "dial_fn", "error": str(exc)[:250]}))
+        else:
+            call_id = spec["call_id"]
+            stream_token = create_stream_token(call_id, kind="outbound")
+            try:
+                res = await voicelink_client.add_lead(
+                    did_number=spec["did_number"],
+                    customer_number=spec["customer_phone"],
+                    websocket_url=f"{ws_base}/api/voicelink/stream?call_id={call_id}&token={stream_token}",
+                    webhook_url=f"{http_base}/api/voicelink/webhook",
+                    custom_parameters={
+                        "call_id": call_id,
+                        "clinic_id": spec["clinic_id"],
+                        "stream_token": stream_token,
+                    },
+                    idempotency_key=f"call:{call_id}",
+                )
+                outcomes.append((spec, {"mode": "voicelink", "res": res}))
+            except (RuntimeError, ValueError, OSError, TimeoutError) as exc:
+                outcomes.append(
+                    (
+                        spec,
+                        {
+                            "mode": "voicelink",
+                            "res": {"success": False, "accepted_unknown": False, "error": str(exc)[:250]},
+                        },
+                    )
+                )
+
+    # Phase 3: Persist provider results in a short DB transaction.
+    for spec, result in outcomes:
+        job = await db.get(CallJob, spec["job_id"])
+        call = await db.get(Call, spec["call_id"])
+        if job is None or call is None:
+            continue
+        if result["mode"] == "dial_fn":
+            outcome = result.get("outcome")
+            if result.get("error"):
                 call.status = "failed"
                 call.ended_at = now
                 job.status = "pending"
                 job.run_after = now + timedelta(minutes=5)
-                job.last_error = "voicelink_not_configured"
+                job.last_error = result["error"]
                 deferred += 1
-                dialed -= 1
-                continue
-
-            patient = await db.get(Patient, job.patient_id)
-            phone_num = await db.get(PhoneNumber, call.phone_number_id) if call.phone_number_id else None
-            customer_phone = decrypt_text(patient.phone_enc) if patient else ""
-            sig = hook_signature(call.id)
-            http_base = settings.public_base_url.rstrip("/")
-            ws_base = (
-                settings.VOICELINK_WEBSOCKET_URL.rstrip("/")
-                if settings.VOICELINK_WEBSOCKET_URL
-                else http_base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
-            )
-            res = await voicelink_client.add_lead(
-                did_number=phone_num.did if phone_num else "",
-                customer_number=customer_phone,
-                websocket_url=f"{ws_base}/api/voicelink/stream?call_id={call.id}&hook_key={sig}",
-                webhook_url=f"{http_base}/api/voicelink/webhook?hook_key={sig}",
-                custom_parameters={"call_id": call.id, "clinic_id": job.clinic_id},
-            )
+            elif outcome in ("no_answer", "busy"):
+                cfg = await _clinic_cfg(db, job.clinic_id)
+                schedule_retry(job, outcome=outcome, now_utc=now, cfg=cfg)
+                dialed += 1
+            elif outcome:
+                job.status = "completed"
+                dialed += 1
+            else:
+                dialed += 1
+        else:
+            res = result["res"]
             if res.get("success"):
                 call.status = "ringing"
                 call.voicelink_call_sid = (res.get("data") or {}).get("outbound_queue_id")
                 job.status = "processing"
+                dialed += 1
             elif res.get("accepted_unknown"):
                 call.status = "ringing"
                 job.status = "processing"
                 job.last_error = "voicelink_accepted_unknown"
+                dialed += 1
             else:
                 call.status = "failed"
                 call.ended_at = now
@@ -333,6 +446,6 @@ async def process_queue_batch(
                 job.run_after = now + timedelta(minutes=5)
                 job.last_error = str(res.get("error") or "voicelink_rejected")[:250]
                 deferred += 1
-                dialed -= 1
-    await db.flush()
+
+    await db.commit()
     return {"claimed": len(jobs), "dialed": dialed, "deferred": deferred, "cancelled": cancelled}

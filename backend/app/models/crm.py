@@ -75,6 +75,7 @@ class Lead(Base):
     lost_reason: Mapped[str | None] = mapped_column(String(250))
     score: Mapped[str] = mapped_column(String(16), default="warm", nullable=False)
     consent_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    consent_proof: Mapped[str | None] = mapped_column(String(250))
     consent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

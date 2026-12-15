@@ -137,11 +137,32 @@ def test_phone_numbers_test_call_webhook_concurrency_and_isolation(voice_env):
         == 403
     )
 
-    # Valid webhook completes call and frees concurrency slot
+    # Valid signed webhook completes call and frees concurrency slot
+    import hashlib
+    import hmac
+    import json
+    import time as _time
+
+    from app.core.auth import signing_key
+
     hook_path = call1.json()["webhook_path"]
+    assert "?" not in hook_path
+    hook_body = json.dumps(
+        {"call_id": cid, "status": "completed", "duration_sec": 45, "call_sid": "VL-1"}
+    ).encode("utf-8")
+    now_ts = str(int(_time.time()))
+    hook_sig = hmac.new(
+        signing_key().encode("utf-8"), f"{now_ts}.".encode() + hook_body, hashlib.sha256
+    ).hexdigest()
     ok_hook = client.post(
         hook_path,
-        json={"call_id": cid, "status": "completed", "duration_sec": 45, "call_sid": "VL-1"},
+        content=hook_body,
+        headers={
+            "Content-Type": "application/json",
+            "X-VoiceLink-Signature": hook_sig,
+            "X-VoiceLink-Timestamp": now_ts,
+            "X-VoiceLink-Event-Id": "evt-test-1",
+        },
     )
     assert ok_hook.status_code == 200
     assert ok_hook.json()["status"] == "completed"

@@ -8,7 +8,7 @@ from app.models.queue import CallJob, Campaign, ClinicTask, DoctorAlert
 from app.services.appointments import IST
 from app.services.templates import default_clinic_settings
 from app.services.whatsapp import enqueue_template
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 RED_FLAG_KEYWORDS = ("bleed", "chest pain", "breath", "faint", "unconscious", "severe", "stroke")
@@ -228,11 +228,43 @@ async def broadcast_doctor_delay(
     return {"doctor_id": doctor_id, "delay_minutes": delay_minutes, "count": len(items), "items": items}
 
 
+def _resolve_lead_for_appt(
+    db: AsyncSession,
+    *,
+    clinic_id: str,
+    appt_row: Appointment,
+    lead_by_id: dict[str, Lead],
+    latest_lead_by_patient: dict[str, str],
+    open_consent_tasks: set[str],
+) -> str | None:
+    if appt_row.lead_id and appt_row.lead_id in lead_by_id:
+        cand = lead_by_id[appt_row.lead_id]
+        if cand.patient_id == appt_row.patient_id:
+            return cand.id
+    if appt_row.patient_id in latest_lead_by_patient:
+        return latest_lead_by_patient[appt_row.patient_id]
+    if appt_row.patient_id not in open_consent_tasks:
+        open_consent_tasks.add(appt_row.patient_id)
+        db.add(
+            ClinicTask(
+                clinic_id=clinic_id,
+                patient_id=appt_row.patient_id,
+                task_type="follow_up",
+                title="Verify consent before automated outreach",
+                details="Patient has no verified messaging/calling consent on record.",
+                status="open",
+                assigned_role="receptionist",
+            )
+        )
+    return None
+
+
 async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None = None) -> int:
     now = now_utc or datetime.now(UTC)
     recent_cutoff = now - timedelta(days=7)
     clinics = list((await db.execute(select(Clinic).where(Clinic.enabled.is_(True)))).scalars())
     created = 0
+    batch_size = 100
     for clinic in clinics:
         cfg = await _clinic_cfg(db, clinic.id)
         review_on = bool(cfg.get("review_enabled", True))
@@ -241,51 +273,110 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
         if not review_on and not post_care_on:
             continue
 
-        appts = list(
-            (
-                await db.execute(
-                    select(Appointment)
-                    .where(
-                        Appointment.clinic_id == clinic.id,
-                        Appointment.status == "visited",
-                        Appointment.visited_at.is_not(None),
-                        Appointment.visited_at >= recent_cutoff,
-                    )
-                    .order_by(Appointment.visited_at.desc())
-                    .limit(100)
-                )
-            ).scalars()
-        )
-        for appt in appts:
-            visited_at = (
-                appt.visited_at if appt.visited_at.tzinfo else appt.visited_at.replace(tzinfo=UTC)
+        last_visited_at: datetime | None = None
+        last_id: str = ""
+        while True:
+            stmt = select(Appointment).where(
+                Appointment.clinic_id == clinic.id,
+                Appointment.status == "visited",
+                Appointment.visited_at.is_not(None),
+                Appointment.visited_at >= recent_cutoff,
             )
-            if review_on and not await _has_job(
-                db, clinic_id=clinic.id, appointment_id=appt.id, job_type="review"
-            ):
-                lead_id = await _ensure_lead_id(
-                    db, clinic_id=clinic.id, patient_id=appt.patient_id, lead_id=appt.lead_id
+            if last_visited_at is not None:
+                stmt = stmt.where(
+                    or_(
+                        Appointment.visited_at > last_visited_at,
+                        (Appointment.visited_at == last_visited_at) & (Appointment.id > last_id),
+                    )
                 )
-                if lead_id is not None:
-                    db.add(
-                        CallJob(
-                            clinic_id=clinic.id,
-                            appointment_id=appt.id,
-                            lead_id=lead_id,
-                            patient_id=appt.patient_id,
-                            job_type="review",
-                            run_after=visited_at + timedelta(hours=review_hours),
+            appts = list(
+                (
+                    await db.execute(
+                        stmt.order_by(Appointment.visited_at.asc(), Appointment.id.asc()).limit(
+                            batch_size
                         )
                     )
-                    created += 1
+                ).scalars()
+            )
+            if not appts:
+                break
 
-            if post_care_on and appt.service_id and not await _has_job(
-                db, clinic_id=clinic.id, appointment_id=appt.id, job_type="post_care"
-            ):
-                svc = await db.get(Service, appt.service_id)
-                if svc and svc.post_care_after_hours:
-                    lead_id = await _ensure_lead_id(
-                        db, clinic_id=clinic.id, patient_id=appt.patient_id, lead_id=appt.lead_id
+            last_visited_at = appts[-1].visited_at
+            last_id = appts[-1].id
+
+            appt_ids = [a.id for a in appts]
+            existing_jobs = set(
+                (
+                    await db.execute(
+                        select(CallJob.appointment_id, CallJob.job_type).where(
+                            CallJob.clinic_id == clinic.id,
+                            CallJob.appointment_id.in_(appt_ids),
+                            CallJob.job_type.in_(("review", "post_care")),
+                        )
+                    )
+                ).all()
+            )
+
+            svc_ids = {a.service_id for a in appts if a.service_id}
+            services_by_id: dict[str, Service] = {}
+            if svc_ids and post_care_on:
+                svc_rows = list(
+                    (
+                        await db.execute(
+                            select(Service).where(
+                                Service.clinic_id == clinic.id, Service.id.in_(svc_ids)
+                            )
+                        )
+                    ).scalars()
+                )
+                services_by_id = {s.id: s for s in svc_rows}
+
+            patient_ids = {a.patient_id for a in appts}
+            verified_leads = list(
+                (
+                    await db.execute(
+                        select(Lead)
+                        .where(
+                            Lead.clinic_id == clinic.id,
+                            Lead.patient_id.in_(patient_ids),
+                            Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                        )
+                        .order_by(Lead.created_at.desc())
+                    )
+                ).scalars()
+            )
+            lead_by_id = {ld.id: ld for ld in verified_leads}
+            latest_lead_by_patient: dict[str, str] = {}
+            for ld in verified_leads:
+                latest_lead_by_patient.setdefault(ld.patient_id, ld.id)
+
+            open_consent_tasks = set(
+                (
+                    await db.execute(
+                        select(ClinicTask.patient_id).where(
+                            ClinicTask.clinic_id == clinic.id,
+                            ClinicTask.patient_id.in_(patient_ids),
+                            ClinicTask.task_type == "follow_up",
+                            ClinicTask.status == "open",
+                        )
+                    )
+                ).scalars()
+            )
+
+            for appt in appts:
+                visited_at = (
+                    appt.visited_at
+                    if appt.visited_at.tzinfo
+                    else appt.visited_at.replace(tzinfo=UTC)
+                )
+                if review_on and (appt.id, "review") not in existing_jobs:
+                    lead_id = _resolve_lead_for_appt(
+                        db,
+                        clinic_id=clinic.id,
+                        appt_row=appt,
+                        lead_by_id=lead_by_id,
+                        latest_lead_by_patient=latest_lead_by_patient,
+                        open_consent_tasks=open_consent_tasks,
                     )
                     if lead_id is not None:
                         db.add(
@@ -294,12 +385,42 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
                                 appointment_id=appt.id,
                                 lead_id=lead_id,
                                 patient_id=appt.patient_id,
-                                job_type="post_care",
-                                run_after=visited_at + timedelta(hours=svc.post_care_after_hours),
-                                payload_json={"service_id": svc.id, "service_name": svc.name},
+                                job_type="review",
+                                run_after=visited_at + timedelta(hours=review_hours),
                             )
                         )
+                        existing_jobs.add((appt.id, "review"))
                         created += 1
+
+                if (
+                    post_care_on
+                    and appt.service_id
+                    and (appt.id, "post_care") not in existing_jobs
+                ):
+                    svc = services_by_id.get(appt.service_id)
+                    if svc and svc.post_care_after_hours:
+                        lead_id = _resolve_lead_for_appt(
+                            db,
+                            clinic_id=clinic.id,
+                            appt_row=appt,
+                            lead_by_id=lead_by_id,
+                            latest_lead_by_patient=latest_lead_by_patient,
+                            open_consent_tasks=open_consent_tasks,
+                        )
+                        if lead_id is not None:
+                            db.add(
+                                CallJob(
+                                    clinic_id=clinic.id,
+                                    appointment_id=appt.id,
+                                    lead_id=lead_id,
+                                    patient_id=appt.patient_id,
+                                    job_type="post_care",
+                                    run_after=visited_at + timedelta(hours=svc.post_care_after_hours),
+                                    payload_json={"service_id": svc.id, "service_name": svc.name},
+                                )
+                            )
+                            existing_jobs.add((appt.id, "post_care"))
+                            created += 1
     return created
 
 

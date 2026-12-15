@@ -1,5 +1,25 @@
 # Changes and Security Impact
 
+## 2026-12-15 — M0–M16 Second Review Remediation (17 Issues)
+- **Live Voice Stream & Dial Queuing**:
+  - Added [live_session.py](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/backend/app/ai/live_session.py) (`GeminiLiveSession`) and wired `voicelink_stream` (`create_live_session`) to forward inbound caller mu-law audio -> Gemini Live -> agent mu-law audio, barge-in, mid-call DB tool execution, and encrypted transcript persistence.
+  - Updated `POST /api/calls/test`, `POST /api/clinic/leads/{lead_id}/call`, and `POST /api/v1/calls` to create real `CallJob` rows (`queued: True, dialed: False`) using the supplied test phone (`phone_enc`) and reusing pre-allocated `Call` IDs in `process_queue_batch`.
+- **Consent & Compliance**:
+  - `POST /api/v1/calls` requires explicit `consent_source`, `consent_proof`, and `consent_at` (or an existing clinic lead with verified consent & proof), persisting `Lead.consent_proof` (`0016_m17_audit_remediation`).
+  - `check_dial_compliance` validates clinic-scoped lead consent pre-dial and cancels unconsented `CallJob` + `Call` rows.
+  - `process_queue_batch` releases `FOR UPDATE SKIP LOCKED` row locks before external VoiceLink HTTP requests and sends `Idempotency-Key` + expiring `stream_token` + clean webhook URLs without `hook_key` query parameters.
+- **Webhook Security, SSRF, PII Encryption & Replay Protection**:
+  - Added durable DB-backed `WebhookReplayEvent` (`verify_voicelink_raw_signature_db`) rejecting replayed signed `(timestamp, raw_body)` payloads even when `X-VoiceLink-Event-Id` changes. (VoiceLink's exact HMAC signature header contract remains to be confirmed against live VoiceLink docs/sandbox before production cutover.)
+  - Redacted query parameters (`hook_key`, `token`, `key`, `secret`) and sensitive headers in `infra/Caddyfile` (`caddy validate` passed).
+  - Pinned Google OAuth token exchange in `_append_google_sheet_row` to fixed allowlisted `https://oauth2.googleapis.com/token` with `allow_redirects=False` and URL-encoded sheet paths.
+  - Encrypted `OutboundWebhookDelivery` payloads (`payload_enc`), kept `payload_json` scrubbed of medical summaries/extracted notes, passed controlled non-empty `extracted` fields from `process_call_end`, and expanded DPDP patient delete-request scrubbing to ALL `OutboundWebhookDelivery` statuses (`pending`, `delivered`, `failed`).
+  - Added 128 KB size-bounded streaming JSON reads (`webhook_body_size_middleware`, `_read_bounded_json`), bounded Pydantic schemas on Google/Website ingestion hooks, and secret verification before JSON parsing on `website_lead_hook`.
+- **Appointments, Automations, Billing, Tools & Cleanup**:
+  - Enforced clinic-scoped `Service` validation in `book_appointment` and `schedule_visit_followups`; upgraded `schedule_visit_followups` to keyset pagination with batched queries (fixing the 100-row cap).
+  - Aligned `save_patient_details` Pydantic schema (`extra="forbid"`) 1:1 with `TOOL_DEFINITIONS`, and batched `DoctorSchedule` queries in `_tool_get_doctor_info`.
+  - Moved default billing rates into `Settings`, added `PUT /api/owner/default-price-plan`, and respected `measured_provider_cost_paise` in `bill_call_end`.
+  - Invoked `validate_production_secrets()` in FastAPI `lifespan` startup; removed 10 unused legacy `backend/app/voice/` files containing loan-recovery and Vobiz references.
+
 ## 2026-12-15 — M0–M4 & M11–M16 Audit Remediation (plus remaining M5–M10 blockers)
 - **Config & Secrets**: Added typed `VOICELINK_*`, `GOOGLE_CLOUD_*`, `GEMINI_MODEL`, `public_base_url`, and `trusted_proxy_ips` to `Settings`; `validate_production_secrets()` rejects default dev DB password or missing secrets in non-dev environments; `SENTRY_DSN` raises `RuntimeError` if `sentry_sdk` is missing; `.github/workflows/deploy-prod.yml` reads `${{ vars.PROD_HEALTH_URL }}`.
 - **Crypto**: Replaced ephemeral dev Fernet key generation with a deterministic dev-only fallback key; non-dev requires explicit `ENCRYPTION_KEY`.

@@ -1,14 +1,16 @@
+import json
 import secrets
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import require_csrf
+from app.core.config import settings
 from app.core.crypto import decrypt_text, encrypt_text
 from app.core.database import get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
@@ -336,11 +338,53 @@ async def receive_meta_webhook(request: Request, db: Db) -> dict:
     return {"ok": True, "ingested": count}
 
 
+class _GoogleColItem(BaseModel):
+    column_id: str = Field(max_length=64)
+    string_value: str | None = Field(default="", max_length=256)
+
+
+class GoogleLeadWebhookBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    google_key: str = Field(min_length=8, max_length=256)
+    user_column_data: list[_GoogleColItem] = Field(default_factory=list, max_length=50)
+    name: str | None = Field(default=None, max_length=160)
+    phone: str | None = Field(default=None, max_length=24)
+    campaign_id: str | None = Field(default=None, max_length=120)
+    form_id: str | None = Field(default=None, max_length=120)
+
+
+async def _read_bounded_json(request: Request, max_bytes: int | None = None) -> dict:
+    limit = max_bytes or settings.max_webhook_body_bytes
+    chunks = bytearray()
+    async for chunk in request.stream():
+        chunks.extend(chunk)
+        if len(chunks) > limit:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_ENTITY_TOO_LARGE
+                if hasattr(status, "HTTP_413_CONTENT_ENTITY_TOO_LARGE")
+                else 413,
+                "Webhook payload too large",
+            )
+    try:
+        parsed = json.loads(chunks.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON payload") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Expected JSON object")
+    if len(parsed) > 64:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Too many payload fields")
+    return parsed
+
+
 @router.post("/hooks/google/lead", status_code=201)
-async def receive_google_lead(payload: dict, db: Db) -> dict:
-    google_key = str(payload.get("google_key") or "").strip()
-    if not google_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing google_key")
+async def receive_google_lead(request: Request, db: Db) -> dict:
+    raw_payload = await _read_bounded_json(request)
+    try:
+        body = GoogleLeadWebhookBody.model_validate(raw_payload)
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid google_key") from exc
+    google_key = body.google_key.strip()
     integ = (
         await db.execute(
             select(Integration).where(
@@ -354,15 +398,15 @@ async def receive_google_lead(payload: dict, db: Db) -> dict:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid google_key")
 
     col_map: dict[str, str] = {}
-    for col in payload.get("user_column_data") or []:
-        cid = str(col.get("column_id") or "").upper()
-        val = str(col.get("string_value") or "").strip()
+    for col in body.user_column_data:
+        cid = col.column_id.upper()
+        val = (col.string_value or "").strip()
         if cid and val:
             col_map[cid] = val
-    name = col_map.get("FULL_NAME") or str(payload.get("name") or "Google Lead")
-    phone = col_map.get("PHONE_NUMBER") or str(payload.get("phone") or "")
-    campaign = str(payload.get("campaign_id") or "") or None
-    form_id = str(payload.get("form_id") or "") or None
+    name = col_map.get("FULL_NAME") or (body.name or "Google Lead")
+    phone = col_map.get("PHONE_NUMBER") or (body.phone or "")
+    campaign = body.campaign_id or None
+    form_id = body.form_id or None
     try:
         res = await ingest_lead_and_enqueue(
             db,
@@ -384,7 +428,7 @@ async def receive_google_lead(payload: dict, db: Db) -> dict:
 @router.post("/hooks/{clinic_key}/lead", status_code=201)
 async def website_lead_hook(
     clinic_key: str,
-    payload: dict,
+    request: Request,
     db: Db,
     x_webhook_secret: Annotated[str | None, Header()] = None,
 ) -> dict:
@@ -398,9 +442,16 @@ async def website_lead_hook(
     if hook is None or not verify_secret(x_webhook_secret, hook.secret_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid webhook credentials")
 
+    payload = await _read_bounded_json(request)
+    for k, v in payload.items():
+        if isinstance(v, str) and len(v) > 500:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, f"Field '{k[:40]}' exceeds max length"
+            )
+
     mapping = hook.field_mapping or {}
-    name = str(payload.get(mapping.get("name", "name")) or "").strip()
-    phone = str(payload.get(mapping.get("phone", "phone")) or "").strip()
+    name = str(payload.get(mapping.get("name", "name")) or "").strip()[:160]
+    phone = str(payload.get(mapping.get("phone", "phone")) or "").strip()[:24]
     city = payload.get(mapping.get("city", "city"))
     specialty = payload.get(mapping.get("specialty", "specialty"))
     campaign = payload.get(mapping.get("campaign", "campaign"))
@@ -413,10 +464,10 @@ async def website_lead_hook(
             phone=phone,
             source="website",
             consent_source="form",
-            city=str(city) if city else None,
-            specialty=str(specialty) if specialty else None,
-            campaign=str(campaign) if campaign else None,
-            notes=str(notes) if notes else None,
+            city=str(city)[:120] if city else None,
+            specialty=str(specialty)[:120] if specialty else None,
+            campaign=str(campaign)[:160] if campaign else None,
+            notes=str(notes)[:500] if notes else None,
             default_specialty=hook.default_specialty,
         )
     except ValueError as exc:

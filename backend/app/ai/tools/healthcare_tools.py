@@ -16,8 +16,8 @@ from app.services.appointments import (
     reschedule_appointment,
 )
 from app.services.templates import default_clinic_settings
-from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 TOOL_DEFINITIONS: list[dict] = [
@@ -36,24 +36,28 @@ TOOL_DEFINITIONS: list[dict] = [
 ]
 
 
-class _TopicArgs(BaseModel):
+class _StrictArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _TopicArgs(_StrictArgs):
     topic: str = Field(min_length=1, max_length=120)
 
 
-class _DoctorArgs(BaseModel):
+class _DoctorArgs(_StrictArgs):
     specialty_or_name: str = Field(min_length=1, max_length=120)
 
 
-class _ServiceArgs(BaseModel):
+class _ServiceArgs(_StrictArgs):
     service: str = Field(min_length=1, max_length=120)
 
 
-class _FindSlotsArgs(BaseModel):
+class _FindSlotsArgs(_StrictArgs):
     doctor: str = Field(min_length=1, max_length=120)
     date_pref: str = Field(default="", max_length=20)
 
 
-class _BookArgs(BaseModel):
+class _BookArgs(_StrictArgs):
     doctor_id: str = Field(min_length=1, max_length=64)
     slot_start: str = Field(min_length=10, max_length=40)
     for_whom: str | None = Field(default=None, max_length=32)
@@ -61,39 +65,41 @@ class _BookArgs(BaseModel):
     patient_age: int | None = Field(default=None, ge=0, le=130)
 
 
-class _RescheduleCancelArgs(BaseModel):
+class _RescheduleCancelArgs(_StrictArgs):
     appointment_id: str = Field(min_length=1, max_length=64)
     action: Literal["reschedule", "cancel"]
     new_slot_start: str | None = Field(default=None, max_length=40)
 
 
-class _SaveDetailsArgs(BaseModel):
+class _SaveDetailsArgs(_StrictArgs):
     for_whom: str | None = Field(default=None, max_length=32)
     relation: str | None = Field(default=None, max_length=64)
     patient_age: int | None = Field(default=None, ge=0, le=130)
     problem: str | None = Field(default=None, max_length=300)
-    duration: str | None = Field(default=None, max_length=120)
-    prior_treatment: str | None = Field(default=None, max_length=300)
+    since_when: str | None = Field(default=None, max_length=120)
+    previous_treatment: str | None = Field(default=None, max_length=300)
+    budget: str | None = Field(default=None, max_length=120)
+    timeline: str | None = Field(default=None, max_length=120)
 
 
-class _CallbackArgs(BaseModel):
+class _CallbackArgs(_StrictArgs):
     when: str = Field(min_length=1, max_length=80)
     reason: str = Field(default="", max_length=250)
 
 
-class _SendWhatsAppArgs(BaseModel):
+class _SendWhatsAppArgs(_StrictArgs):
     message_type: str = Field(min_length=1, max_length=40)
 
 
-class _TransferArgs(BaseModel):
+class _TransferArgs(_StrictArgs):
     reason: str = Field(min_length=1, max_length=250)
 
 
-class _EmergencyArgs(BaseModel):
+class _EmergencyArgs(_StrictArgs):
     symptom: str = Field(min_length=1, max_length=250)
 
 
-class _EndCallArgs(BaseModel):
+class _EndCallArgs(_StrictArgs):
     outcome: str = Field(min_length=1, max_length=64)
 
 
@@ -188,14 +194,47 @@ class HealthcareToolExecutor:
 
     async def _tool_get_doctor_info(self, specialty_or_name: str) -> dict:
         q = specialty_or_name.strip().lower()
-        docs = list((await self.db.execute(select(Doctor).where(Doctor.clinic_id == self.clinic_id, Doctor.active.is_(True)))).scalars())
-        matched = [d for d in docs if q in d.name.lower() or q in d.specialty.lower()]
+        pattern = f"%{q}%"
+        matched = list(
+            (
+                await self.db.execute(
+                    select(Doctor)
+                    .where(
+                        Doctor.clinic_id == self.clinic_id,
+                        Doctor.active.is_(True),
+                        or_(Doctor.name.ilike(pattern), Doctor.specialty.ilike(pattern)),
+                    )
+                    .order_by(Doctor.name)
+                    .limit(5)
+                )
+            ).scalars()
+        )
         if not matched:
             return {"found": False}
-        out = []
-        for d in matched[:5]:
-            scheds = list((await self.db.execute(select(DoctorSchedule).where(DoctorSchedule.clinic_id == self.clinic_id, DoctorSchedule.doctor_id == d.id))).scalars())
-            out.append({"id": d.id, "name": d.name, "specialty": d.specialty, "qualification": d.qualification, "weekdays": sorted({s.weekday for s in scheds})})
+        doc_ids = [d.id for d in matched]
+        sched_rows = list(
+            (
+                await self.db.execute(
+                    select(DoctorSchedule).where(
+                        DoctorSchedule.clinic_id == self.clinic_id,
+                        DoctorSchedule.doctor_id.in_(doc_ids),
+                    )
+                )
+            ).scalars()
+        )
+        weekdays_by_doc: dict[str, set[int]] = {}
+        for s in sched_rows:
+            weekdays_by_doc.setdefault(s.doctor_id, set()).add(s.weekday)
+        out = [
+            {
+                "id": d.id,
+                "name": d.name,
+                "specialty": d.specialty,
+                "qualification": d.qualification,
+                "weekdays": sorted(weekdays_by_doc.get(d.id, set())),
+            }
+            for d in matched
+        ]
         return {"found": True, "doctors": out}
 
     async def _tool_get_service_fee(self, service: str) -> dict:

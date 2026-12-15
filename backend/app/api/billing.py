@@ -14,6 +14,7 @@ from app.services.billing import (
     ensure_wallet,
     get_clinic_billing_summary,
     get_owner_cost_report,
+    update_default_plan,
 )
 
 router = APIRouter(tags=["billing"])
@@ -98,3 +99,33 @@ async def owner_credit_wallet(
 async def owner_cost_report(identity: CurrentIdentity, db: Db) -> dict:
     require_role(identity, "platform_owner")
     return await get_owner_cost_report(db)
+
+
+class PricePlanBody(BaseModel):
+    name: str = Field(default="Standard India Voice", min_length=2, max_length=120)
+    per_second_paise: int = Field(ge=1, le=10_000)
+    whatsapp_paise: int = Field(ge=0, le=10_000)
+    provider_cost_per_second_paise: int = Field(ge=0, le=10_000)
+
+
+@router.put("/owner/default-price-plan", dependencies=[Depends(require_csrf)])
+async def owner_update_default_price_plan(
+    body: PricePlanBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, "platform_owner")
+    plan = await update_default_plan(
+        db,
+        name=body.name,
+        per_second_paise=body.per_second_paise,
+        whatsapp_paise=body.whatsapp_paise,
+        provider_cost_per_second_paise=body.provider_cost_per_second_paise,
+    )
+    await db.commit()
+    return {
+        "id": plan.id,
+        "name": plan.name,
+        "per_second_paise": plan.per_second_paise,
+        "whatsapp_paise": plan.whatsapp_paise,
+        "provider_cost_per_second_paise": plan.provider_cost_per_second_paise,
+        "is_default": plan.is_default,
+    }

@@ -205,7 +205,9 @@ def test_voicelink_settings_absolute_urls_and_two_way_audio(tmp_path):
 
         asyncio.run(test_dial_urls())
         assert captured_urls["websocket_url"].startswith("wss://clinicapp.bsgdigitalmedia.com/api/voicelink/stream?")
-        assert captured_urls["webhook_url"].startswith("https://clinicapp.bsgdigitalmedia.com/api/voicelink/webhook?")
+        assert "hook_key=" not in captured_urls["websocket_url"]
+        assert "token=" in captured_urls["websocket_url"]
+        assert captured_urls["webhook_url"] == "https://clinicapp.bsgdigitalmedia.com/api/voicelink/webhook"
 
         # Two-way audio simulation through CallMediaBridge + VoicePipelineSession
         async def two_way_audio():

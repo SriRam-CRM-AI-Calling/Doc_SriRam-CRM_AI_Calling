@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.core.crypto import decrypt_text, encrypt_text, normalize_indian_phone, phone_lookup_hash
 from app.models.crm import Lead, LeadEvent, Note, Patient
 from sqlalchemy import select
@@ -13,6 +15,8 @@ async def upsert_patient_and_lead(
     phone: str,
     source: str,
     consent_source: str,
+    consent_proof: str | None = None,
+    consent_at: datetime | None = None,
     city: str | None = None,
     age: int | None = None,
     specialty: str | None = None,
@@ -64,12 +68,15 @@ async def upsert_patient_and_lead(
         stage="New",
         score=score,
         consent_source=consent_source,
+        consent_proof=consent_proof.strip()[:250] if consent_proof else None,
         for_whom=for_whom,
         relation=relation.strip() if relation else None,
         patient_age=patient_age,
         custom_fields=custom_fields or {},
         queued_for_call=queued_for_call,
     )
+    if consent_at is not None:
+        lead.consent_at = consent_at
     db.add(lead)
     await db.flush()
 

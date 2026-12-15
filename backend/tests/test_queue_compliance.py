@@ -138,7 +138,10 @@ def test_campaign_lifecycle_window_deferral_retries_and_auto_dnd(m9_env):
     assert started.json()["status"] == "running"
 
     # Outside window (21:30 IST = 16:00 UTC) defers Lead One, cancels Lead Two (DND)
-    outside_now = datetime(2026, 12, 15, 16, 0, tzinfo=UTC)
+    now_utc = datetime.now(UTC)
+    outside_now = now_utc.replace(hour=16, minute=0, second=0, microsecond=0)
+    if outside_now <= now_utc:
+        outside_now += timedelta(days=1)
 
     async def run_outside_then_inside():
         async with sessions() as db:
@@ -149,7 +152,7 @@ def test_campaign_lifecycle_window_deferral_retries_and_auto_dnd(m9_env):
             await db.commit()
 
         # Next day 10:00 IST (04:30 UTC), run with busy -> retries +30m
-        inside_now = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)
+        inside_now = outside_now + timedelta(hours=12, minutes=30)
 
         async def dial_busy(_job, _phone):
             return "busy"

@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
@@ -15,16 +16,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.live_session import GeminiLiveSession
 from app.ai.prompt_builder import build as build_ai_prompt
 from app.ai.tools.healthcare_tools import TOOL_DEFINITIONS, HealthcareToolExecutor
 from app.core.auth import require_csrf
-from app.core.crypto import normalize_indian_phone
+from app.core.crypto import encrypt_text, normalize_indian_phone
 from app.core.database import SessionFactory, get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
 from app.models.appointments import Appointment
 from app.models.crm import Lead, LeadEvent, Patient
+from app.models.queue import CallJob
 from app.models.voice_calls import Call, Callback
 from app.services.appointments import IST
+from app.services.crm import upsert_patient_and_lead
 from app.services.inbound import handle_inbound_call, schedule_missed_inbound_callback
 from app.services.post_call import (
     decrypt_extracted,
@@ -32,17 +36,19 @@ from app.services.post_call import (
     load_call_tool_logs,
     process_call_end,
 )
+from app.services.queue_compliance import VERIFIED_CONSENT_SOURCES, is_dnd
 from app.services.voice_calls import (
     AdmissionError,
     VoicePipelineSession,
     admit_inbound_call,
     admit_outbound_call,
     apply_webhook_status,
-    hook_signature,
     load_call_transcript,
+    save_call_transcript,
     verify_hook_signature,
     verify_inbound_hook_signature,
-    verify_voicelink_raw_signature,
+    verify_stream_token,
+    verify_voicelink_raw_signature_db,
 )
 from app.voice.media_bridge import CallMediaBridge
 
@@ -103,21 +109,56 @@ async def start_test_call(body: TestCallBody, identity: CurrentIdentity, db: Db)
     require_role(identity, "clinic_admin")
     clinic = require_clinic(identity)
     try:
-        normalize_indian_phone(body.phone)
+        e164 = normalize_indian_phone(body.phone)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     try:
-        call = await admit_outbound_call(db, clinic_id=clinic.id, call_type="new_lead")
+        patient, lead, _ = await upsert_patient_and_lead(
+            db,
+            clinic_id=clinic.id,
+            actor_user_id=identity.user.id,
+            name="Clinic Test Call",
+            phone=e164,
+            source="test_call",
+            consent_source="staff_entered",
+            consent_proof=f"test_call:{identity.user.id}",
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if await is_dnd(db, clinic_id=clinic.id, patient=patient):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Patient has opted out or is on DND")
+    try:
+        call = await admit_outbound_call(
+            db,
+            clinic_id=clinic.id,
+            lead_id=lead.id,
+            patient_id=patient.id,
+            call_type="new_lead",
+        )
     except AdmissionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    job = CallJob(
+        clinic_id=clinic.id,
+        lead_id=lead.id,
+        patient_id=patient.id,
+        call_id=call.id,
+        job_type="new_lead",
+        status="pending",
+        run_after=datetime.now(UTC),
+        idempotency_key=f"test_call:{call.id}",
+        payload_json={"phone_enc": encrypt_text(e164), "is_test_call": True},
+    )
+    db.add(job)
     await db.commit()
-    sig = hook_signature(call.id)
     return {
         "call_id": call.id,
+        "job_id": job.id,
         "status": call.status,
+        "queued": True,
+        "dialed": False,
         "recording_key": call.recording_key,
-        "webhook_path": f"/api/voicelink/webhook?hook_key={sig}",
-        "stream_path": f"/api/voicelink/stream?call_id={call.id}&hook_key={sig}",
+        "webhook_path": "/api/voicelink/webhook",
+        "stream_path": f"/api/voicelink/stream?call_id={call.id}",
     }
 
 
@@ -135,8 +176,10 @@ async def call_lead(lead_id: str, identity: CurrentIdentity, db: Db) -> dict:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
     lead, patient = row
-    if patient.opted_out or patient.dnd:
+    if await is_dnd(db, clinic_id=clinic.id, patient=patient):
         raise HTTPException(status.HTTP_409_CONFLICT, "Patient has opted out or is on DND")
+    if lead.consent_source not in VERIFIED_CONSENT_SOURCES or lead.consent_at is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Lead lacks verified calling consent")
     try:
         call = await admit_outbound_call(
             db, clinic_id=clinic.id, lead_id=lead.id, patient_id=patient.id, call_type="new_lead"
@@ -144,22 +187,34 @@ async def call_lead(lead_id: str, identity: CurrentIdentity, db: Db) -> dict:
     except AdmissionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
+    job = CallJob(
+        clinic_id=clinic.id,
+        lead_id=lead.id,
+        patient_id=patient.id,
+        call_id=call.id,
+        job_type="new_lead",
+        status="pending",
+        run_after=datetime.now(UTC),
+        idempotency_key=f"lead_call:{call.id}",
+    )
+    db.add(job)
     db.add(
         LeadEvent(
             clinic_id=clinic.id,
             lead_id=lead.id,
             actor_user_id=identity.user.id,
             event_type="call_initiated",
-            detail=f"Call {call.id}",
+            detail=f"Call {call.id} (Job {job.id})",
         )
     )
     await db.commit()
-    sig = hook_signature(call.id)
     return {
         "call_id": call.id,
+        "job_id": job.id,
         "status": call.status,
+        "queued": True,
+        "dialed": False,
         "recording_key": call.recording_key,
-        "hook_key": sig,
     }
 
 
@@ -305,8 +360,42 @@ async def update_callback(
     return {"id": cb.id, "status": cb.status}
 
 
+def create_live_session(
+    *,
+    system_prompt: str,
+    tool_definitions: list[dict],
+    tool_executor,
+    on_agent_audio,
+    on_barge_in,
+    on_transcript_turn,
+):
+    return GeminiLiveSession(
+        system_prompt=system_prompt,
+        tool_definitions=tool_definitions,
+        tool_executor=tool_executor,
+        on_agent_audio=on_agent_audio,
+        on_barge_in=on_barge_in,
+        on_transcript_turn=on_transcript_turn,
+    )
+
+
+@asynccontextmanager
+async def _open_ws_db(websocket: WebSocket):
+    override = websocket.app.dependency_overrides.get(get_session)
+    if override is not None:
+        gen = override()
+        db = await anext(gen)
+        try:
+            yield db
+        finally:
+            await gen.aclose()
+    else:
+        async with SessionFactory() as db:
+            yield db
+
+
 async def _verify_voicelink_hook(
-    request: Request, *, target_id: str, hook_key: str | None, is_inbound: bool
+    request: Request, db: AsyncSession, *, target_id: str, hook_key: str | None, is_inbound: bool
 ) -> None:
     from app.core.config import settings
 
@@ -315,17 +404,23 @@ async def _verify_voicelink_hook(
     event_id = request.headers.get("X-VoiceLink-Event-Id")
     if raw_sig or raw_ts:
         raw_body = await request.body()
-        if not verify_voicelink_raw_signature(
-            raw_body=raw_body, signature=raw_sig, timestamp=raw_ts, event_id=event_id
+        if not await verify_voicelink_raw_signature_db(
+            db,
+            raw_body=raw_body,
+            signature=raw_sig,
+            timestamp=raw_ts,
+            event_id=event_id,
         ):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid raw webhook signature")
         return
     if settings.environment.lower() == "production":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Signed VoiceLink headers required")
+    header_key = request.headers.get("X-VoiceLink-Hook-Key")
+    supplied = header_key or hook_key
     ok = (
-        verify_inbound_hook_signature(target_id, hook_key)
+        verify_inbound_hook_signature(target_id, supplied)
         if is_inbound
-        else verify_hook_signature(target_id, hook_key)
+        else verify_hook_signature(target_id, supplied)
     )
     if not ok:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid webhook signature")
@@ -338,7 +433,9 @@ async def voicelink_inbound(
     db: Db,
     hook_key: Annotated[str | None, Query(min_length=16)] = None,
 ) -> dict:
-    await _verify_voicelink_hook(request, target_id=body.did, hook_key=hook_key, is_inbound=True)
+    await _verify_voicelink_hook(
+        request, db, target_id=body.did, hook_key=hook_key, is_inbound=True
+    )
     try:
         res = await handle_inbound_call(
             db,
@@ -363,7 +460,9 @@ async def voicelink_webhook(
     db: Db,
     hook_key: Annotated[str | None, Query(min_length=16)] = None,
 ) -> dict:
-    await _verify_voicelink_hook(request, target_id=body.call_id, hook_key=hook_key, is_inbound=False)
+    await _verify_voicelink_hook(
+        request, db, target_id=body.call_id, hook_key=hook_key, is_inbound=False
+    )
     call = await apply_webhook_status(
         db,
         call_id=body.call_id,
@@ -394,28 +493,45 @@ async def voicelink_webhook(
 async def voicelink_stream(
     websocket: WebSocket,
     call_id: str | None = Query(default=None),
+    token: str | None = Query(default=None),
     hook_key: str | None = Query(default=None),
     did: str | None = Query(default=None),
 ) -> None:
-    if call_id:
-        if not verify_hook_signature(call_id, hook_key):
-            await websocket.close(code=4403)
-            return
-    elif did and hook_key:
-        if not verify_inbound_hook_signature(did, hook_key):
-            await websocket.close(code=4403)
-            return
-    else:
+    from app.core.config import settings
+
+    auth_header = websocket.headers.get("authorization", "")
+    bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+    header_stream_token = websocket.headers.get("x-voicelink-stream-token") or bearer_token
+    header_hook_key = websocket.headers.get("x-voicelink-hook-key")
+    is_prod = settings.environment.lower() == "production"
+
+    stream_tok = header_stream_token or token
+    authorized = (
+        bool(call_id)
+        and (
+            verify_stream_token(call_id, stream_tok, kind="outbound")
+            or (not is_prod and verify_hook_signature(call_id, header_hook_key or hook_key))
+        )
+    ) or (
+        bool(did)
+        and (
+            verify_stream_token(did, stream_tok, kind="inbound")
+            or (not is_prod and verify_inbound_hook_signature(did, header_hook_key or hook_key))
+        )
+    )
+
+    if not authorized:
         await websocket.close(code=4403)
         return
 
     await websocket.accept()
     active_call_id = call_id
     active_pipeline: VoicePipelineSession | None = None
+    transcript_turns: list[dict] = []
 
     async def on_start(start_data: dict, call_sid: str) -> None:
         nonlocal active_call_id, active_pipeline
-        async with SessionFactory() as db:
+        async with _open_ws_db(websocket) as db:
             if active_call_id is None and did:
                 try:
                     inbound = await admit_inbound_call(db, did=did, voicelink_call_sid=call_sid)
@@ -430,48 +546,111 @@ async def voicelink_stream(
                     call.voicelink_call_sid = call_sid or call.voicelink_call_sid
                     call.voicelink_stream_sid = start_data.get("stream_sid") or start_data.get("streamSid")
             call = await db.get(Call, active_call_id) if active_call_id else None
-            if call is not None:
-                prompt = await build_ai_prompt(
-                    db, clinic_id=call.clinic_id, call_type=call.call_type, lead_id=call.lead_id
-                )
-                executor = HealthcareToolExecutor(
-                    db,
-                    clinic_id=call.clinic_id,
-                    call_id=call.id,
-                    lead_id=call.lead_id,
-                    patient_id=call.patient_id,
-                )
-                active_pipeline = VoicePipelineSession(
-                    system_prompt=prompt,
-                    tool_definitions=TOOL_DEFINITIONS,
-                    tool_executor=executor.execute,
-                )
-                active_pipeline.attach_bridge(bridge)
+            if call is None:
+                await db.commit()
+                await websocket.close(code=4404)
+                return
+
+            clinic_id = call.clinic_id
+            call_row_id = call.id
+            lead_id = call.lead_id
+            patient_id = call.patient_id
+            prompt = await build_ai_prompt(
+                db, clinic_id=clinic_id, call_type=call.call_type, lead_id=lead_id
+            )
             await db.commit()
 
+        async def execute_live_tool(name: str, args: dict) -> dict:
+            async with _open_ws_db(websocket) as tool_db:
+                executor = HealthcareToolExecutor(
+                    tool_db,
+                    clinic_id=clinic_id,
+                    call_id=call_row_id,
+                    lead_id=lead_id,
+                    patient_id=patient_id,
+                )
+                result = await executor.execute(name, args)
+                await tool_db.commit()
+                return result
+
+        def record_turn(speaker: str, text: str) -> None:
+            if text.strip():
+                transcript_turns.append({"speaker": speaker, "text": text.strip()})
+
+        pipeline_holder: dict[str, VoicePipelineSession] = {}
+
+        async def forward_agent_audio(ulaw_audio: bytes) -> None:
+            p = pipeline_holder.get("session")
+            if p is not None:
+                await p.deliver_agent_audio(ulaw_audio)
+
+        live_session = create_live_session(
+            system_prompt=prompt,
+            tool_definitions=TOOL_DEFINITIONS,
+            tool_executor=execute_live_tool,
+            on_agent_audio=forward_agent_audio,
+            on_barge_in=bridge.clear_audio,
+            on_transcript_turn=record_turn,
+        )
+        try:
+            await live_session.start()
+        except (RuntimeError, OSError, ValueError):
+            await live_session.close()
+            async with _open_ws_db(websocket) as err_db:
+                failed_call = await err_db.get(Call, call_row_id)
+                if failed_call is not None and failed_call.status in ("queued", "ringing", "in_progress"):
+                    failed_call.status = "failed"
+                    failed_call.ended_at = datetime.now(UTC)
+                    await err_db.commit()
+            await websocket.close(code=1011)
+            return
+
+        active_pipeline = VoicePipelineSession(
+            system_prompt=prompt,
+            tool_definitions=TOOL_DEFINITIONS,
+            tool_executor=execute_live_tool,
+            on_caller_audio=live_session.send_caller_audio,
+            on_close=live_session.close,
+        )
+        pipeline_holder["session"] = active_pipeline
+        active_pipeline.attach_bridge(bridge)
+
     import asyncio
+
+    from anyio import ClosedResourceError
 
     bridge = CallMediaBridge(websocket, on_start=on_start, dialect="voicelink")
     input_task = asyncio.create_task(bridge.input_worker())
     output_task = asyncio.create_task(bridge.output_worker())
     try:
         await bridge.reader()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, ClosedResourceError):
         pass
     finally:
-        await bridge.close()
-        if active_pipeline is not None:
-            await active_pipeline.close()
-        for task in (input_task, output_task):
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, RuntimeError):
-                pass
-        if active_call_id:
-            async with SessionFactory() as db:
-                call = await db.get(Call, active_call_id)
-                if call is not None and call.status in ("queued", "ringing", "in_progress"):
-                    call.status = "completed"
-                    call.ended_at = datetime.now(UTC)
-                    await db.commit()
+        try:
+            await bridge.close()
+            if active_pipeline is not None:
+                await active_pipeline.close()
+            for task in (input_task, output_task):
+                task.cancel()
+                try:
+                    await task
+                except (
+                    asyncio.CancelledError,
+                    RuntimeError,
+                    WebSocketDisconnect,
+                    ClosedResourceError,
+                    OSError,
+                ):
+                    pass
+        finally:
+            if active_call_id:
+                async with _open_ws_db(websocket) as db:
+                    call = await db.get(Call, active_call_id)
+                    if call is not None:
+                        if transcript_turns:
+                            save_call_transcript(call, transcript_turns)
+                        if call.status in ("queued", "ringing", "in_progress"):
+                            call.status = "completed"
+                            call.ended_at = datetime.now(UTC)
+                        await db.commit()

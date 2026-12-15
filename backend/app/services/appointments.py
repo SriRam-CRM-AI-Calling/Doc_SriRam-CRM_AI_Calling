@@ -253,6 +253,21 @@ async def book_appointment(
         if sched_branch_id and branch_id != sched_branch_id:
             raise ConflictError("Branch does not match doctor's schedule")
 
+    if service_id is not None:
+        from app.models.clinic_setup import Service
+
+        svc = (
+            await db.execute(
+                select(Service).where(
+                    Service.id == service_id,
+                    Service.clinic_id == clinic_id,
+                    Service.active.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if svc is None:
+            raise NotFoundError("Service not found")
+
     appt = Appointment(
         clinic_id=clinic_id,
         doctor_id=doctor.id,

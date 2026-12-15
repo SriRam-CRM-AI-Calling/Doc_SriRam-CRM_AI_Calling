@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     rate_limit_login_per_min: int = 30
     rate_limit_hooks_per_min: int = 120
+    default_per_second_paise: int = 15
+    default_whatsapp_paise: int = 100
+    default_provider_cost_per_second_paise: int = 6
+    max_webhook_body_bytes: int = 131_072
 
 
 def validate_production_secrets() -> None:

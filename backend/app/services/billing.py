@@ -2,6 +2,7 @@ import math
 from collections import defaultdict
 from datetime import UTC, datetime
 
+from app.core.config import settings
 from app.models.billing import PricePlan, Wallet, WalletLedger
 from app.models.identity import Clinic, new_id
 from app.models.voice_calls import Call
@@ -20,9 +21,34 @@ async def ensure_default_plan(db: AsyncSession) -> PricePlan:
         return plan
     plan = PricePlan(
         name="Standard India Voice",
-        per_second_paise=15,
-        whatsapp_paise=100,
-        provider_cost_per_second_paise=6,
+        per_second_paise=settings.default_per_second_paise,
+        whatsapp_paise=settings.default_whatsapp_paise,
+        provider_cost_per_second_paise=settings.default_provider_cost_per_second_paise,
+        is_default=True,
+    )
+    db.add(plan)
+    await db.flush()
+    return plan
+
+
+async def update_default_plan(
+    db: AsyncSession,
+    *,
+    per_second_paise: int,
+    whatsapp_paise: int,
+    provider_cost_per_second_paise: int,
+    name: str | None = None,
+) -> PricePlan:
+    existing = (
+        await db.execute(select(PricePlan).where(PricePlan.is_default.is_(True)))
+    ).scalars().all()
+    for p in existing:
+        p.is_default = False
+    plan = PricePlan(
+        name=(name or "Standard India Voice").strip()[:120],
+        per_second_paise=per_second_paise,
+        whatsapp_paise=whatsapp_paise,
+        provider_cost_per_second_paise=provider_cost_per_second_paise,
         is_default=True,
     )
     db.add(plan)
@@ -116,7 +142,9 @@ async def credit_wallet(
     return wallet, row, True
 
 
-async def bill_call_end(db: AsyncSession, *, call_id: str) -> WalletLedger | None:
+async def bill_call_end(
+    db: AsyncSession, *, call_id: str, measured_provider_cost_paise: int | None = None
+) -> WalletLedger | None:
     call = await db.get(Call, call_id)
     if call is None:
         return None
@@ -140,7 +168,12 @@ async def bill_call_end(db: AsyncSession, *, call_id: str) -> WalletLedger | Non
         await db.execute(select(Wallet).where(Wallet.id == wallet.id).with_for_update())
     ).scalar_one()
     charge = seconds * plan.per_second_paise
-    provider_cost = seconds * plan.provider_cost_per_second_paise
+    if measured_provider_cost_paise is not None:
+        provider_cost = max(0, int(measured_provider_cost_paise))
+    elif (call.provider_cost_paise or 0) > 0:
+        provider_cost = int(call.provider_cost_paise)
+    else:
+        provider_cost = seconds * plan.provider_cost_per_second_paise
     now = datetime.now(UTC)
 
     wallet.balance_paise -= charge

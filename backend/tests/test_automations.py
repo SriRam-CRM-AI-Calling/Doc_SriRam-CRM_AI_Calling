@@ -170,6 +170,26 @@ def test_reminder_and_delay_broadcast(tmp_path):
                 await db.commit()
                 assert created == 1
                 assert again == 0
+
+                # Ensure at least one appointment sits on today's IST date even after 20:00 IST.
+                from app.services.appointments import IST
+
+                ist_now = now.astimezone(IST)
+                if (a1.slot_start.astimezone(IST).date() != ist_now.date()):
+                    same_day_slot = ist_now.replace(hour=23, minute=55, second=0, microsecond=0).astimezone(UTC)
+                    db.add(
+                        Appointment(
+                            clinic_id=ca_id,
+                            doctor_id=doc_id,
+                            patient_id=p2_id,
+                            lead_id=l2_id,
+                            service_id=svc_id,
+                            slot_start=same_day_slot,
+                            slot_end=same_day_slot + timedelta(minutes=15),
+                            status="booked",
+                        )
+                    )
+                    await db.commit()
                 return a1.id, a2.id
 
         asyncio.run(seed_appts())

@@ -9,7 +9,17 @@
 				request>headers>Cookie delete
 				request>headers>Authorization delete
 				request>headers>X-CSRF-Token delete
+				request>headers>X-API-Key delete
+				request>headers>X-VoiceLink-Hook-Key delete
+				request>headers>X-VoiceLink-Stream-Token delete
+				request>headers>X-VoiceLink-Signature delete
 				resp_headers>Set-Cookie delete
+				request>uri query {
+					replace hook_key [REDACTED]
+					replace token [REDACTED]
+					replace key [REDACTED]
+					replace secret [REDACTED]
+				}
 			}
 		}
 	}

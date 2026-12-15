@@ -117,12 +117,27 @@ def test_tier_presets_api_keys_public_v1_and_isolation(tmp_path):
                 headers={"X-API-Key": raw_key_a},
             )
             assert l_res.status_code == 201
+            # Missing explicit consent proof & no stored consent -> 422
+            no_consent = pub.post(
+                "/api/v1/calls",
+                json={"name": "NoConsent", "phone": "9876543299"},
+                headers={"Authorization": f"Bearer {raw_key_a}"},
+            )
+            assert no_consent.status_code == 422
+
             c_res = pub.post(
                 "/api/v1/calls",
-                json={"name": "Asha", "phone": "9876543210"},
+                json={
+                    "name": "Asha",
+                    "phone": "9876543210",
+                    "consent_source": "form",
+                    "consent_proof": "erp-consent-ref-001",
+                    "consent_at": "2026-12-15T10:00:00+00:00",
+                },
                 headers={"Authorization": f"Bearer {raw_key_a}"},
             )
             assert c_res.status_code == 201
+            assert c_res.json()["queued"] is True and c_res.json()["dialed"] is False
             call_id = c_res.json()["call_id"]
 
             g_a = pub.get(f"/api/v1/calls/{call_id}", headers={"X-API-Key": raw_key_a})

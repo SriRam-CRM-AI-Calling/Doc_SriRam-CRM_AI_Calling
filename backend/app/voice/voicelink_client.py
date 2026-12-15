@@ -78,10 +78,12 @@ class VoiceLinkClient:
     def configured(self):
         return bool(self.token and self.client_id)
 
-    async def _request(self, method, path, *, params=None, body=None, retries=1):
+    async def _request(self, method, path, *, params=None, body=None, retries=1, extra_headers=None):
         if not self.configured():
             raise VoiceLinkError("VoiceLink is not configured (VOICELINK_API_TOKEN / VOICELINK_CLIENT_ID).")
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+        if extra_headers:
+            headers.update(extra_headers)
         params = {k: v for k, v in (params or {}).items() if v is not None}
         timeout = aiohttp.ClientTimeout(total=15, connect=5)
         for attempt in range(retries + 1):
@@ -137,26 +139,33 @@ class VoiceLinkClient:
 
     # ----------------------------------------------------------- outbound calls
     async def add_lead(self, *, did_number, customer_number, websocket_url, webhook_url,
-                       custom_parameters=None):
+                       custom_parameters=None, idempotency_key=None):
         """Queue one outbound call. Mirrors vobiz_client.initiate_call's result shape."""
         national, country = national_number(customer_number)
         did = voicelink_did(did_number)
         if not national or not did:
             return {"success": False, "status": 400, "error": "Invalid caller ID or customer number.",
                     "data": {"error": "invalid_number"}, "accepted_unknown": False}
+        params_payload = dict(custom_parameters or {})
+        if idempotency_key:
+            params_payload.setdefault("idempotency_key", idempotency_key)
         body = {
             "did_number": did,
             "customer_number": national,
             "country_code": country,
-            "custom_parameters": json.dumps(custom_parameters or {}),
+            "custom_parameters": json.dumps(params_payload),
             "websocket_url": websocket_url,
             "webhook_url": webhook_url,
         }
         # call_limit is undocumented. Sending call_limit=1 (meant as one channel)
         # made VoiceLink clear every answered call after ~1 s, so it is never
         # sent; concurrency is enforced by this platform's dialer instead.
+        extra_headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
         try:
-            data = await self._request("POST", "/v1/add_lead", body=body, retries=0)
+            req_kwargs = {"body": body, "retries": 0}
+            if extra_headers:
+                req_kwargs["extra_headers"] = extra_headers
+            data = await self._request("POST", "/v1/add_lead", **req_kwargs)
         except VoiceLinkError as error:
             if "unreachable" in str(error):
                 # A lost response cannot prove the call was not queued.

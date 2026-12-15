@@ -489,19 +489,32 @@ async def request_patient_data_deletion(
     for a in alerts:
         a.message = "[deleted]"
 
+    import json as _json
+
+    from cryptography.fernet import InvalidToken
+
+    from app.core.crypto import decrypt_text
+
     deliveries = (
         await db.execute(
             select(OutboundWebhookDelivery).where(
                 OutboundWebhookDelivery.clinic_id == clinic.id,
-                OutboundWebhookDelivery.status == "pending",
             )
         )
     ).scalars()
+
     for d in deliveries:
         data = (d.payload_json or {}).get("data") or {}
+        if d.payload_enc and not data:
+            try:
+                data = (_json.loads(decrypt_text(d.payload_enc)) or {}).get("data") or {}
+            except (ValueError, InvalidToken):
+                data = {}
         if data.get("patient_id") == patient.id or data.get("call_id") in call_ids:
-            d.status = "failed"
+            if d.status == "pending":
+                d.status = "failed"
             d.payload_json = {}
+            d.payload_enc = None
             d.last_error = "dpdp_delete_request"
 
     jobs = (
