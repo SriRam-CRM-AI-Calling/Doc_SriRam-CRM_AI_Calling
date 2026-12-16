@@ -40,6 +40,9 @@ async def _ensure_lead_id(
                     Lead.clinic_id == clinic_id,
                     Lead.patient_id == patient_id,
                     Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                    Lead.consent_at.is_not(None),
+                    Lead.consent_proof.is_not(None),
+                    Lead.consent_proof != "",
                 )
             )
         ).scalar_one_or_none()
@@ -52,6 +55,9 @@ async def _ensure_lead_id(
                 Lead.clinic_id == clinic_id,
                 Lead.patient_id == patient_id,
                 Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                Lead.consent_at.is_not(None),
+                Lead.consent_proof.is_not(None),
+                Lead.consent_proof != "",
             )
             .order_by(Lead.created_at.desc())
             .limit(1)
@@ -340,6 +346,9 @@ async def schedule_visit_followups(db: AsyncSession, *, now_utc: datetime | None
                             Lead.clinic_id == clinic.id,
                             Lead.patient_id.in_(patient_ids),
                             Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                            Lead.consent_at.is_not(None),
+                            Lead.consent_proof.is_not(None),
+                            Lead.consent_proof != "",
                         )
                         .order_by(Lead.created_at.desc())
                     )

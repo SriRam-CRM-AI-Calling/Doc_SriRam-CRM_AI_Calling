@@ -1,4 +1,5 @@
 import pytest
+
 pytest.skip("Legacy tests are collected in M0 but are not wired until M6.", allow_module_level=True)
 
 import asyncio
@@ -189,8 +190,12 @@ class VoiceLinkClientTest(unittest.IsolatedAsyncioTestCase):
             VOICELINK_API_TOKEN = "t" * 20
             VOICELINK_CLIENT_ID = "1"
         client = VoiceLinkClient(Cfg())
-        args = dict(did_number="+919484950416", customer_number="9812345678",
-                    websocket_url="wss://x", webhook_url="https://x")
+        args = {
+            "did_number": "+919484950416",
+            "customer_number": "9812345678",
+            "websocket_url": "wss://x",
+            "webhook_url": "https://x",
+        }
 
         async def refused(*a, **k):
             raise VoiceLinkError("VoiceLink rejected /v1/add_lead (HTTP 402). Insufficient wallet balance.")

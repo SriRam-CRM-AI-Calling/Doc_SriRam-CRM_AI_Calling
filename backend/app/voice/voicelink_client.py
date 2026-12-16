@@ -88,27 +88,34 @@ class VoiceLinkClient:
         timeout = aiohttp.ClientTimeout(total=15, connect=5)
         for attempt in range(retries + 1):
             try:
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.request(method, self.base_url + path, params=params or None,
-                                               json=body, headers=headers) as response:
-                        text = await response.text()
-                        try:
-                            payload = json.loads(text) if text else None
-                        except ValueError:
-                            payload = None
-                        if response.status in (429, 502, 503, 504) and attempt < retries:
-                            await asyncio.sleep(0.5 * (attempt + 1))
-                            continue
-                        if response.status >= 400 or (isinstance(payload, dict) and payload.get("status") is False):
-                            message = ""
-                            if isinstance(payload, dict):
-                                message = str(payload.get("message") or payload.get("error") or "")[:200]
-                            logger.warning("voicelink_request_failed path=%s status=%s", path, response.status)
-                            raise VoiceLinkError(f"VoiceLink rejected {path} (HTTP {response.status}). {message}".strip())
-                        if isinstance(payload, dict) and "data" in payload:
-                            return payload["data"]
-                        return payload
-            except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                async with (
+                    aiohttp.ClientSession(timeout=timeout) as session,
+                    session.request(
+                        method,
+                        self.base_url + path,
+                        params=params or None,
+                        json=body,
+                        headers=headers,
+                    ) as response,
+                ):
+                    text = await response.text()
+                    try:
+                        payload = json.loads(text) if text else None
+                    except ValueError:
+                        payload = None
+                    if response.status in (429, 502, 503, 504) and attempt < retries:
+                        await asyncio.sleep(0.5 * (attempt + 1))
+                        continue
+                    if response.status >= 400 or (isinstance(payload, dict) and payload.get("status") is False):
+                        message = ""
+                        if isinstance(payload, dict):
+                            message = str(payload.get("message") or payload.get("error") or "")[:200]
+                        logger.warning("voicelink_request_failed path=%s status=%s", path, response.status)
+                        raise VoiceLinkError(f"VoiceLink rejected {path} (HTTP {response.status}). {message}".strip())
+                    if isinstance(payload, dict) and "data" in payload:
+                        return payload["data"]
+                    return payload
+            except (TimeoutError, aiohttp.ClientError) as error:
                 if attempt < retries and method == "GET":
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue

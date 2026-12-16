@@ -12,7 +12,11 @@ from app.core.database import get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
 from app.models.crm import Lead
 from app.models.queue import CallJob, Campaign, DndNumber
-from app.services.queue_compliance import add_to_dnd
+from app.services.queue_compliance import (
+    VERIFIED_CONSENT_SOURCES,
+    add_to_dnd,
+    has_verified_lead_consent,
+)
 
 router = APIRouter(prefix="/clinic", tags=["queue"])
 Db = Annotated[AsyncSession, Depends(get_session)]
@@ -102,7 +106,13 @@ async def list_campaigns(
 async def create_campaign(body: CampaignBody, identity: CurrentIdentity, db: Db) -> dict:
     require_role(identity, *QUEUE_WRITERS)
     clinic = require_clinic(identity)
-    stmt = select(Lead).where(Lead.clinic_id == clinic.id)
+    stmt = select(Lead).where(
+        Lead.clinic_id == clinic.id,
+        Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+        Lead.consent_at.is_not(None),
+        Lead.consent_proof.is_not(None),
+        Lead.consent_proof != "",
+    )
     if body.stage:
         stmt = stmt.where(Lead.stage == body.stage)
     if body.source:
@@ -179,7 +189,20 @@ async def control_campaign(
         camp.status = "running"
         for job in jobs:
             if job.status == "paused":
-                job.status = "pending"
+                lead = (
+                    await db.execute(
+                        select(Lead).where(
+                            Lead.id == job.lead_id,
+                            Lead.clinic_id == clinic.id,
+                            Lead.patient_id == job.patient_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if has_verified_lead_consent(lead):
+                    job.status = "pending"
+                else:
+                    job.status = "cancelled"
+                    job.last_error = "missing_consent"
     elif action == "pause":
         camp.status = "paused"
         for job in jobs:

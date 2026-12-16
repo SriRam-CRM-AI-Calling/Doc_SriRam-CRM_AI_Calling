@@ -14,6 +14,7 @@ type LeadItem = {
   lost_reason: string | null;
   score: string;
   consent_source: string;
+  consent_proof?: string | null;
   queued_for_call: boolean;
   created_at: string;
 };
@@ -64,11 +65,13 @@ export function CrmWorkspace({ role, initialTab }: { role: Role; initialTab: "le
   const [phone, setPhone] = useState("");
   const [specialty, setSpecialty] = useState("");
   const [consentSource, setConsentSource] = useState("staff_entered");
+  const [consentProof, setConsentProof] = useState("");
   const [notesInput, setNotesInput] = useState("");
 
   const [drawer, setDrawer] = useState<LeadDetail | null>(null);
   const [newNote, setNewNote] = useState("");
   const [newTag, setNewTag] = useState("");
+  const [drawerConsentProof, setDrawerConsentProof] = useState("");
   const [patientProfile, setPatientProfile] = useState<PatientProfile | null>(null);
 
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -122,9 +125,14 @@ export function CrmWorkspace({ role, initialTab }: { role: Role; initialTab: "le
     setError("");
     try {
       await api("/api/clinic/leads", "POST", {
-        name, phone, specialty: specialty || null, consent_source: consentSource, notes: notesInput || null,
+        name,
+        phone,
+        specialty: specialty || null,
+        consent_source: consentSource,
+        consent_proof: consentProof.trim() || null,
+        notes: notesInput || null,
       });
-      setName(""); setPhone(""); setSpecialty(""); setNotesInput("");
+      setName(""); setPhone(""); setSpecialty(""); setConsentProof(""); setNotesInput("");
       await loadLeads();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not create lead.");
@@ -269,6 +277,7 @@ export function CrmWorkspace({ role, initialTab }: { role: Role; initialTab: "le
                 <label>Phone<input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" /></label>
                 <label>Specialty<input value={specialty} onChange={(e) => setSpecialty(e.target.value)} /></label>
                 <label>Consent source<select value={consentSource} onChange={(e) => setConsentSource(e.target.value)}><option value="staff_entered">staff_entered</option><option value="form">form</option><option value="called_us">called_us</option><option value="walk_in">walk_in</option></select></label>
+                <label>Consent proof<input placeholder="e.g. Form #12 / Walk-in reg" value={consentProof} onChange={(e) => setConsentProof(e.target.value)} /></label>
                 <label>Note<input value={notesInput} onChange={(e) => setNotesInput(e.target.value)} /></label>
                 <button className="button-primary" disabled={busy}>Add lead</button>
               </form>
@@ -325,10 +334,23 @@ export function CrmWorkspace({ role, initialTab }: { role: Role; initialTab: "le
           <div className="section-heading">
             <h3>{drawer.lead.patient_name} — {drawer.lead.stage}</h3>
             <div className="inline-form">
-              {canWrite && <button className="button-primary" onClick={() => void api(`/api/clinic/leads/${encodeURIComponent(drawer.lead.id)}/call`, "POST").then(() => openLead(drawer.lead.id)).catch((c) => setError(c instanceof ApiError ? c.message : "Could not start call."))}>Call this lead</button>}
+              {canWrite && <button className="button-primary" disabled={!drawer.lead.consent_proof} onClick={() => void api(`/api/clinic/leads/${encodeURIComponent(drawer.lead.id)}/call`, "POST").then(() => openLead(drawer.lead.id)).catch((c) => setError(c instanceof ApiError ? c.message : "Could not start call."))}>Call this lead</button>}
               <button className="button-subtle" onClick={() => setDrawer(null)}>Close</button>
             </div>
           </div>
+          <p className="muted">Consent: {drawer.lead.consent_source} {drawer.lead.consent_proof ? `(${drawer.lead.consent_proof})` : "(missing proof — calling blocked)"}</p>
+          {canWrite && !drawer.lead.consent_proof && (
+            <form className="inline-form" onSubmit={(e) => {
+              e.preventDefault();
+              void api(`/api/clinic/leads/${encodeURIComponent(drawer.lead.id)}/consent`, "PATCH", {
+                consent_source: drawer.lead.consent_source || "staff_entered",
+                consent_proof: drawerConsentProof,
+              }).then(() => { setDrawerConsentProof(""); return openLead(drawer.lead.id); });
+            }}>
+              <input required minLength={3} placeholder="Record consent proof" value={drawerConsentProof} onChange={(e) => setDrawerConsentProof(e.target.value)} />
+              <button className="button-subtle">Save consent proof</button>
+            </form>
+          )}
           {canWrite && (
             <label>Stage
               <select value={drawer.lead.stage} onChange={(e) => void changeStage(drawer.lead.id, e.target.value)}>

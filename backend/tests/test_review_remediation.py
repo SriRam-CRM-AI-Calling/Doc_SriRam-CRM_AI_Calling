@@ -175,6 +175,7 @@ def test_encrypted_tools_validation_idempotent_postcall_dedupe_and_worker(tmp_pa
                 name="Asha",
                 phone="9876543210",
                 source="meta",
+                consent_proof="meta:leadgen:lg-1",
                 campaign="Dec",
                 event_id="lg-1",
             )
@@ -184,6 +185,7 @@ def test_encrypted_tools_validation_idempotent_postcall_dedupe_and_worker(tmp_pa
                 name="Asha",
                 phone="9876543210",
                 source="meta",
+                consent_proof="meta:leadgen:lg-1",
                 campaign="Dec",
                 event_id="lg-1",
             )

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, time, timedelta
 from app.core.crypto import decrypt_text, encrypt_text, normalize_indian_phone, phone_lookup_hash
 from app.models.clinic_setup import ClinicSettings
 from app.models.crm import Lead, Patient
-from app.models.identity import Clinic
+from app.models.identity import Clinic, Membership
 from app.models.queue import CallJob, Campaign, DndNumber
 from app.models.voice_calls import Call, PhoneNumber
 from app.models.whatsapp import WhatsAppMessage
@@ -20,6 +20,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 VERIFIED_CONSENT_SOURCES = ("form", "called_us", "walk_in", "staff_entered")
+
+
+def has_verified_lead_consent(lead: Lead | None) -> bool:
+    return bool(
+        lead is not None
+        and lead.consent_source in VERIFIED_CONSENT_SOURCES
+        and lead.consent_at is not None
+        and lead.consent_proof
+        and lead.consent_proof.strip()
+    )
 
 
 def _parse_hhmm(value: str, fallback: tuple[int, int]) -> time:
@@ -146,24 +156,61 @@ async def check_dial_compliance(
         camp = await db.get(Campaign, job.campaign_id)
         if camp is None or camp.status != "running":
             return False, "campaign_not_running", None
-    patient = await db.get(Patient, job.patient_id)
-    if patient is None or await is_dnd(db, clinic_id=job.clinic_id, patient=patient):
-        return False, "dnd_or_opted_out", None
-    lead = (
-        await db.execute(
-            select(Lead).where(
-                Lead.id == job.lead_id,
-                Lead.clinic_id == job.clinic_id,
-                Lead.patient_id == job.patient_id,
+    if job.job_type == "test_call":
+        payload = job.payload_json or {}
+        confirmed_by = payload.get("confirmed_by_user_id")
+        confirmed_at = payload.get("confirmed_at")
+        phone_enc = payload.get("phone_enc")
+        p_hash = str(payload.get("phone_hash") or "")
+        if not (payload.get("test_call_confirmed") is True and confirmed_by and confirmed_at and phone_enc):
+            return False, "missing_test_confirmation", None
+        admin_member = (
+            await db.execute(
+                select(Membership.id).where(
+                    Membership.clinic_id == job.clinic_id,
+                    Membership.user_id == str(confirmed_by),
+                    Membership.role == "clinic_admin",
+                )
             )
-        )
-    ).scalar_one_or_none()
-    if (
-        lead is None
-        or lead.consent_source not in VERIFIED_CONSENT_SOURCES
-        or lead.consent_at is None
-    ):
-        return False, "missing_consent", None
+        ).scalar_one_or_none()
+        if admin_member is None:
+            return False, "missing_test_confirmation", None
+        if p_hash:
+            dnd_hit = (
+                await db.execute(
+                    select(DndNumber.id).where(
+                        DndNumber.clinic_id == job.clinic_id, DndNumber.phone_hash == p_hash
+                    )
+                )
+            ).scalar_one_or_none()
+            if dnd_hit is not None:
+                return False, "dnd_or_opted_out", None
+            patient_hit = (
+                await db.execute(
+                    select(Patient).where(
+                        Patient.clinic_id == job.clinic_id, Patient.phone_hash == p_hash
+                    )
+                )
+            ).scalar_one_or_none()
+            if patient_hit is not None and (patient_hit.opted_out or patient_hit.dnd):
+                return False, "dnd_or_opted_out", None
+    else:
+        if not job.lead_id or not job.patient_id:
+            return False, "missing_consent", None
+        patient = await db.get(Patient, job.patient_id)
+        if patient is None or await is_dnd(db, clinic_id=job.clinic_id, patient=patient):
+            return False, "dnd_or_opted_out", None
+        lead = (
+            await db.execute(
+                select(Lead).where(
+                    Lead.id == job.lead_id,
+                    Lead.clinic_id == job.clinic_id,
+                    Lead.patient_id == job.patient_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not has_verified_lead_consent(lead):
+            return False, "missing_consent", None
     if job.attempts >= job.max_attempts:
         return False, "max_attempts_reached", None
 
@@ -265,6 +312,7 @@ async def process_queue_batch(
                 "flow_disabled",
                 "whatsapp_read",
                 "missing_consent",
+                "missing_test_confirmation",
             ):
                 job.status = "cancelled"
                 job.last_error = reason
@@ -292,7 +340,7 @@ async def process_queue_batch(
         call_type = (
             job.job_type
             if job.job_type in ("new_lead", "reminder", "delay", "post_care", "review", "recall")
-            else "reminder"
+            else ("new_lead" if job.job_type == "test_call" else "reminder")
         )
         if job.job_type == "campaign":
             camp = await db.get(Campaign, job.campaign_id) if job.campaign_id else None
@@ -337,9 +385,11 @@ async def process_queue_batch(
         payload_phone_enc = (job.payload_json or {}).get("phone_enc")
         if payload_phone_enc:
             customer_phone = decrypt_text(str(payload_phone_enc))
-        else:
+        elif job.patient_id:
             patient = await db.get(Patient, job.patient_id)
             customer_phone = decrypt_text(patient.phone_enc) if patient else ""
+        else:
+            customer_phone = ""
         phone_num = await db.get(PhoneNumber, call.phone_number_id) if call.phone_number_id else None
 
         job.attempts += 1

@@ -108,6 +108,7 @@ def test_post_call_analysis_updates_lead_callbacks_dashboard_and_filters(m8_env)
             "phone": "9876543210",
             "campaign": "Meta-Jan",
             "consent_source": "form",
+            "consent_proof": "meta-form-1",
         },
     ).json()
     lead2 = client.post(
@@ -118,6 +119,7 @@ def test_post_call_analysis_updates_lead_callbacks_dashboard_and_filters(m8_env)
             "phone": "9811122233",
             "campaign": "Google-Feb",
             "consent_source": "form",
+            "consent_proof": "google-form-2",
         },
     ).json()
 

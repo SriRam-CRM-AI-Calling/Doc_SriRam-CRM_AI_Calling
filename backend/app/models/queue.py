@@ -57,8 +57,12 @@ class CallJob(Base):
     __tablename__ = "call_jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_type IN ('new_lead','callback','campaign','reminder','delay','post_care','review','recall')",
+            "job_type IN ('new_lead','callback','campaign','reminder','delay','post_care','review','recall','test_call')",
             name="ck_call_jobs_type",
+        ),
+        CheckConstraint(
+            "job_type = 'test_call' OR (lead_id IS NOT NULL AND patient_id IS NOT NULL)",
+            name="ck_call_jobs_lead_required",
         ),
         CheckConstraint(
             "status IN ('pending','processing','completed','failed','cancelled','paused')",
@@ -77,8 +81,8 @@ class CallJob(Base):
     clinic_id: Mapped[str] = mapped_column(ForeignKey("clinics.id"), nullable=False, index=True)
     campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id"), index=True)
     appointment_id: Mapped[str | None] = mapped_column(ForeignKey("appointments.id"), index=True)
-    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id"), nullable=False, index=True)
-    patient_id: Mapped[str] = mapped_column(ForeignKey("patients.id"), nullable=False, index=True)
+    lead_id: Mapped[str | None] = mapped_column(ForeignKey("leads.id"), nullable=True, index=True)
+    patient_id: Mapped[str | None] = mapped_column(ForeignKey("patients.id"), nullable=True, index=True)
     job_type: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

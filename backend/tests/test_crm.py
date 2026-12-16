@@ -258,7 +258,7 @@ def test_mapped_csv_import_and_queue_flag(crm_env):
 
     leads = client.get("/api/clinic/leads").json()["items"]
     assert len(leads) == 1
-    assert leads[0]["queued_for_call"] is True
+    assert leads[0]["queued_for_call"] is False
     assert leads[0]["custom_fields"] == {}
     detail = client.get(f"/api/clinic/leads/{leads[0]['id']}").json()
     assert any("extra_col: VIP" in n["content"] for n in detail["notes"])
@@ -269,3 +269,24 @@ def test_mapped_csv_import_and_queue_flag(crm_env):
         files={"file": ("leads.csv", csv_data, "text/csv")},
     )
     assert preview2.json()["saved_mapping"] == mapping
+
+    consented_csv = (
+        b"full_name,mobile,city,treatment,campaign,notes,proof_ref\n"
+        b"Meera Jain,9876509999,Ranchi,Dental,Meta-Jan,Call back,csv_form:meera_01\n"
+    )
+    consented_mapping = {**mapping, "consent_proof": "proof_ref"}
+    run_res2 = client.post(
+        "/api/clinic/leads/import/run",
+        headers=csrf(client),
+        files={"file": ("leads2.csv", consented_csv, "text/csv")},
+        data={
+            "mapping_json": json.dumps(consented_mapping),
+            "save_mapping": "false",
+            "add_to_calling_queue": "true",
+        },
+    )
+    assert run_res2.status_code == 200, run_res2.text
+    assert run_res2.json()["created_count"] == 1
+    all_leads = client.get("/api/clinic/leads").json()["items"]
+    meera = next(x for x in all_leads if x["consent_proof"] == "csv_form:meera_01")
+    assert meera["queued_for_call"] is True

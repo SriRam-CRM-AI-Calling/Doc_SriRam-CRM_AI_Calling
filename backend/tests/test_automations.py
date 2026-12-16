@@ -77,6 +77,7 @@ def _setup_db(tmp_path, name: str):
                 phone="+919876543210",
                 source="form",
                 consent_source="form",
+                consent_proof="form-asha",
             )
             p2, l2, _ = await upsert_patient_and_lead(
                 db,
@@ -86,6 +87,7 @@ def _setup_db(tmp_path, name: str):
                 phone="+919876543211",
                 source="form",
                 consent_source="form",
+                consent_proof="form-ravi",
             )
             db.add(
                 WhatsAppConfig(

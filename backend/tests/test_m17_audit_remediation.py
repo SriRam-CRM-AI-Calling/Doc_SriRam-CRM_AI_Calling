@@ -164,7 +164,11 @@ def test_stream_two_way_live_pipeline_and_call_job_queuing(tmp_path, monkeypatch
         with TestClient(app) as client:
             headers = _login(client, "admin-a@testmail.dev")
             # Issue 2: /api/calls/test creates CallJob with supplied phone
-            t_res = client.post("/api/calls/test", headers=headers, json={"phone": "9811112222"})
+            t_res = client.post(
+                "/api/calls/test",
+                headers=headers,
+                json={"phone": "9811112222", "confirmed_own_or_test_number": True},
+            )
             assert t_res.status_code == 201
             t_body = t_res.json()
             assert t_body["queued"] is True and t_body["dialed"] is False

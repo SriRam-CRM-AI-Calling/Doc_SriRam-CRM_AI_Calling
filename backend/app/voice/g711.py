@@ -5,8 +5,8 @@ carriers (VoiceLink) may stream A-law or linear PCM instead, whatever the bot
 was configured for, so the media bridge converts at the edge with these
 lookup tables. No resampling library is needed on the hot path.
 """
-from array import array
 import sys
+from array import array
 
 _BIAS = 0x84
 
@@ -97,8 +97,7 @@ def _samples(pcm):
 def normalize_format(encoding, sample_rate):
     """Map a carrier media_format to one of: ulaw, alaw, l16, l16_16k."""
     name = str(encoding or '').strip().lower()
-    if name.startswith('audio/'):
-        name = name[6:]
+    name = name.removeprefix('audio/')
     name = name.replace('x-', '').replace('-', '').replace('_', '')
     try:
         rate = int(sample_rate or 8000)

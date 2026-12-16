@@ -99,7 +99,12 @@ async def v1_create_call(body: PublicCallBody, clinic: ApiClinic, db: Db) -> dic
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
     now = datetime.now(UTC)
-    has_explicit_consent = bool(body.consent_source and body.consent_proof and body.consent_at)
+    has_explicit_consent = bool(
+        body.consent_source
+        and body.consent_proof
+        and body.consent_proof.strip()
+        and body.consent_at
+    )
     if body.consent_at is not None:
         ts = body.consent_at if body.consent_at.tzinfo else body.consent_at.replace(tzinfo=UTC)
         if ts > now:
@@ -138,7 +143,9 @@ async def v1_create_call(body: PublicCallBody, clinic: ApiClinic, db: Db) -> dic
                         Lead.clinic_id == clinic.id,
                         Lead.patient_id == patient.id,
                         Lead.consent_source.in_(VERIFIED_CONSENT_SOURCES),
+                        Lead.consent_at.is_not(None),
                         Lead.consent_proof.is_not(None),
+                        Lead.consent_proof != "",
                     )
                     .order_by(Lead.created_at.desc())
                     .limit(1)

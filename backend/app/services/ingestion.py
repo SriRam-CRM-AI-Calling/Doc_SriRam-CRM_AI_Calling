@@ -8,7 +8,11 @@ from app.models.crm import Lead
 from app.models.queue import CallJob
 from app.models.voice_calls import Call
 from app.services.crm import upsert_patient_and_lead
-from app.services.queue_compliance import is_inside_calling_window, next_window_start
+from app.services.queue_compliance import (
+    VERIFIED_CONSENT_SOURCES,
+    is_inside_calling_window,
+    next_window_start,
+)
 from app.services.templates import default_clinic_settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +48,8 @@ async def ingest_lead_and_enqueue(
     phone: str,
     source: str,
     consent_source: str = "form",
+    consent_proof: str | None = None,
+    consent_at: datetime | None = None,
     city: str | None = None,
     specialty: str | None = None,
     campaign: str | None = None,
@@ -55,6 +61,10 @@ async def ingest_lead_and_enqueue(
     event_id: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict:
+    if consent_source not in VERIFIED_CONSENT_SOURCES:
+        raise ValueError("Invalid consent_source")
+    if not consent_proof or not consent_proof.strip():
+        raise ValueError("Verified consent_proof is required before queueing lead call")
     resolved_specialty = specialty
     if not resolved_specialty and form_mappings:
         for key in (form_id, campaign):
@@ -64,6 +74,7 @@ async def ingest_lead_and_enqueue(
     if not resolved_specialty:
         resolved_specialty = default_specialty
 
+    now = now_utc or datetime.now(UTC)
     custom_fields = {"form_id": form_id} if form_id else {}
     patient, lead, deduped = await upsert_patient_and_lead(
         db,
@@ -77,12 +88,12 @@ async def ingest_lead_and_enqueue(
         campaign=campaign,
         ad_id=ad_id,
         consent_source=consent_source,
+        consent_proof=consent_proof,
+        consent_at=consent_at or now,
         notes=notes,
         custom_fields=custom_fields,
         queued_for_call=True,
     )
-
-    now = now_utc or datetime.now(UTC)
     cfg = await _clinic_cfg(db, clinic_id)
     run_after = (
         now + timedelta(seconds=10)

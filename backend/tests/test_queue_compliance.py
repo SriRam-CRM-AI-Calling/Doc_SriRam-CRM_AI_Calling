@@ -106,12 +106,24 @@ def test_campaign_lifecycle_window_deferral_retries_and_auto_dnd(m9_env):
     l1 = client.post(
         "/api/clinic/leads",
         headers=csrf(client),
-        json={"name": "Lead One", "phone": "9876543210", "specialty": "Dental", "consent_source": "form"},
+        json={
+            "name": "Lead One",
+            "phone": "9876543210",
+            "specialty": "Dental",
+            "consent_source": "form",
+            "consent_proof": "form-lead-1",
+        },
     ).json()
     client.post(
         "/api/clinic/leads",
         headers=csrf(client),
-        json={"name": "Lead Two", "phone": "9811122233", "specialty": "Dental", "consent_source": "form"},
+        json={
+            "name": "Lead Two",
+            "phone": "9811122233",
+            "specialty": "Dental",
+            "consent_source": "form",
+            "consent_proof": "form-lead-2",
+        },
     )
 
     # Add Lead Two to DND

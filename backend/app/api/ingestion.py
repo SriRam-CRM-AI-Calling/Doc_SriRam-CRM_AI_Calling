@@ -249,6 +249,7 @@ async def process_meta_webhook_payload(
                 phone=phone,
                 source="meta",
                 consent_source="form",
+                consent_proof=f"meta:leadgen:{leadgen_id}",
                 city=fields.get("city"),
                 campaign=str(graph.get("campaign_name") or "") or None,
                 ad_id=ad_id,
@@ -415,6 +416,7 @@ async def receive_google_lead(request: Request, db: Db) -> dict:
             phone=phone,
             source="google",
             consent_source="form",
+            consent_proof=f"google:form:{form_id or campaign or 'lead'}",
             campaign=campaign,
             form_id=form_id,
             form_mappings=integ.form_mappings,
@@ -456,6 +458,8 @@ async def website_lead_hook(
     specialty = payload.get(mapping.get("specialty", "specialty"))
     campaign = payload.get(mapping.get("campaign", "campaign"))
     notes = payload.get(mapping.get("notes", "notes"))
+    raw_proof = payload.get(mapping.get("consent_proof", "consent_proof"))
+    consent_proof = str(raw_proof).strip()[:250] if raw_proof else f"website:{hook.clinic_key}"
     try:
         res = await ingest_lead_and_enqueue(
             db,
@@ -464,6 +468,7 @@ async def website_lead_hook(
             phone=phone,
             source="website",
             consent_source="form",
+            consent_proof=consent_proof,
             city=str(city)[:120] if city else None,
             specialty=str(specialty)[:120] if specialty else None,
             campaign=str(campaign)[:160] if campaign else None,

@@ -152,7 +152,7 @@ test("receptionist can trigger Call this lead from lead drawer", async () => {
   const fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
     if (url.endsWith("/api/clinic/leads")) return Promise.resolve(response({ items: [{ id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", city: "Ranchi", source: "form", campaign: null, specialty: "Dental", stage: "New", lost_reason: null, score: "warm", consent_source: "form", queued_for_call: false, created_at: "2026-12-14T10:00:00Z" }] }));
-    if (url.endsWith("/api/clinic/leads/l1")) return Promise.resolve(response({ lead: { id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", stage: "New" }, patient: { id: "p1", name: "Aarav Sharma", phone: "+919876543210", opted_out: false, dnd: false }, events: [], notes: [], tags: [] }));
+    if (url.endsWith("/api/clinic/leads/l1")) return Promise.resolve(response({ lead: { id: "l1", patient_id: "p1", patient_name: "Aarav Sharma", patient_phone: "+919876543210", stage: "New", consent_source: "form", consent_proof: "form-sub-1" }, patient: { id: "p1", name: "Aarav Sharma", phone: "+919876543210", opted_out: false, dnd: false }, events: [], notes: [], tags: [] }));
     if (url.endsWith("/api/clinic/leads/l1/call")) return Promise.resolve(response({ call_id: "call-1", status: "queued" }, 201));
     return Promise.resolve(response({ items: [] }));
   });

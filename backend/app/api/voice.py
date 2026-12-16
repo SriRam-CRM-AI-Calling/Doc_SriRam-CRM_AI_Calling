@@ -20,15 +20,14 @@ from app.ai.live_session import GeminiLiveSession
 from app.ai.prompt_builder import build as build_ai_prompt
 from app.ai.tools.healthcare_tools import TOOL_DEFINITIONS, HealthcareToolExecutor
 from app.core.auth import require_csrf
-from app.core.crypto import encrypt_text, normalize_indian_phone
+from app.core.crypto import encrypt_text, normalize_indian_phone, phone_lookup_hash
 from app.core.database import SessionFactory, get_session
 from app.core.tenancy import CurrentIdentity, require_clinic, require_role
 from app.models.appointments import Appointment
 from app.models.crm import Lead, LeadEvent, Patient
-from app.models.queue import CallJob
+from app.models.queue import CallJob, DndNumber
 from app.models.voice_calls import Call, Callback
 from app.services.appointments import IST
-from app.services.crm import upsert_patient_and_lead
 from app.services.inbound import handle_inbound_call, schedule_missed_inbound_callback
 from app.services.post_call import (
     decrypt_extracted,
@@ -36,7 +35,7 @@ from app.services.post_call import (
     load_call_tool_logs,
     process_call_end,
 )
-from app.services.queue_compliance import VERIFIED_CONSENT_SOURCES, is_dnd
+from app.services.queue_compliance import has_verified_lead_consent, is_dnd
 from app.services.voice_calls import (
     AdmissionError,
     VoicePipelineSession,
@@ -59,6 +58,8 @@ CALL_INITIATORS = ("clinic_admin", "receptionist")
 
 class TestCallBody(BaseModel):
     phone: str = Field(min_length=10, max_length=24)
+    confirmed_own_or_test_number: bool = False
+    confirmation_note: str | None = Field(default=None, max_length=200)
 
 
 class WebhookBody(BaseModel):
@@ -108,45 +109,61 @@ def _call_json(call: Call, include_details: bool = False) -> dict:
 async def start_test_call(body: TestCallBody, identity: CurrentIdentity, db: Db) -> dict:
     require_role(identity, "clinic_admin")
     clinic = require_clinic(identity)
+    if not body.confirmed_own_or_test_number:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Explicit confirmation that this is your own/test number is required",
+        )
     try:
         e164 = normalize_indian_phone(body.phone)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    try:
-        patient, lead, _ = await upsert_patient_and_lead(
-            db,
-            clinic_id=clinic.id,
-            actor_user_id=identity.user.id,
-            name="Clinic Test Call",
-            phone=e164,
-            source="test_call",
-            consent_source="staff_entered",
-            consent_proof=f"test_call:{identity.user.id}",
+    p_hash = phone_lookup_hash(clinic.id, e164)
+    dnd_hit = (
+        await db.execute(
+            select(DndNumber.id).where(
+                DndNumber.clinic_id == clinic.id, DndNumber.phone_hash == p_hash
+            )
         )
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    if await is_dnd(db, clinic_id=clinic.id, patient=patient):
+    ).scalar_one_or_none()
+    if dnd_hit is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Target number is on clinic DND list")
+    patient_hit = (
+        await db.execute(
+            select(Patient).where(Patient.clinic_id == clinic.id, Patient.phone_hash == p_hash)
+        )
+    ).scalar_one_or_none()
+    if patient_hit is not None and (patient_hit.opted_out or patient_hit.dnd):
         raise HTTPException(status.HTTP_409_CONFLICT, "Patient has opted out or is on DND")
+
     try:
         call = await admit_outbound_call(
             db,
             clinic_id=clinic.id,
-            lead_id=lead.id,
-            patient_id=patient.id,
+            lead_id=None,
+            patient_id=None,
             call_type="new_lead",
         )
     except AdmissionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    now = datetime.now(UTC)
     job = CallJob(
         clinic_id=clinic.id,
-        lead_id=lead.id,
-        patient_id=patient.id,
+        lead_id=None,
+        patient_id=None,
         call_id=call.id,
-        job_type="new_lead",
+        job_type="test_call",
         status="pending",
-        run_after=datetime.now(UTC),
+        run_after=now,
         idempotency_key=f"test_call:{call.id}",
-        payload_json={"phone_enc": encrypt_text(e164), "is_test_call": True},
+        payload_json={
+            "phone_enc": encrypt_text(e164),
+            "phone_hash": p_hash,
+            "test_call_confirmed": True,
+            "confirmed_by_user_id": identity.user.id,
+            "confirmed_at": now.isoformat(),
+            "confirmation_note": (body.confirmation_note or "Admin-confirmed test number").strip(),
+        },
     )
     db.add(job)
     await db.commit()
@@ -178,8 +195,11 @@ async def call_lead(lead_id: str, identity: CurrentIdentity, db: Db) -> dict:
     lead, patient = row
     if await is_dnd(db, clinic_id=clinic.id, patient=patient):
         raise HTTPException(status.HTTP_409_CONFLICT, "Patient has opted out or is on DND")
-    if lead.consent_source not in VERIFIED_CONSENT_SOURCES or lead.consent_at is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Lead lacks verified calling consent")
+    if not has_verified_lead_consent(lead):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Lead lacks verified calling consent proof and timestamp",
+        )
     try:
         call = await admit_outbound_call(
             db, clinic_id=clinic.id, lead_id=lead.id, patient_id=patient.id, call_type="new_lead"

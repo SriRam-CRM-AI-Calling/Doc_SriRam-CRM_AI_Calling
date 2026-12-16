@@ -95,6 +95,7 @@ def _setup_db(tmp_path, name: str):
                 phone="9876543210",
                 source="form",
                 consent_source="form",
+                consent_proof="form-p1",
             )
             p2, l2, _ = await upsert_patient_and_lead(
                 db,
@@ -104,6 +105,7 @@ def _setup_db(tmp_path, name: str):
                 phone="9876543211",
                 source="form",
                 consent_source="form",
+                consent_proof="form-p2",
             )
             db.add(
                 Integration(

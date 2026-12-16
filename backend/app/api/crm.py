@@ -45,10 +45,18 @@ class LeadCreateBody(BaseModel):
     campaign: str | None = Field(default=None, max_length=160)
     score: LeadScore = "warm"
     consent_source: ConsentSource = "staff_entered"
+    consent_proof: str | None = Field(default=None, min_length=3, max_length=250)
+    consent_at: datetime | None = None
     for_whom: Literal["self", "family"] | None = None
     relation: str | None = Field(default=None, max_length=64)
     patient_age: int | None = Field(default=None, ge=0, le=120)
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class ConsentUpdateBody(BaseModel):
+    consent_source: ConsentSource
+    consent_proof: str = Field(min_length=3, max_length=250)
+    consent_at: datetime | None = None
 
 
 class StageBody(BaseModel):
@@ -115,6 +123,10 @@ async def list_leads(
 async def create_lead(body: LeadCreateBody, identity: CurrentIdentity, db: Db) -> dict:
     require_role(identity, *CRM_WRITERS)
     clinic = require_clinic(identity)
+    if body.consent_at is not None:
+        ts = body.consent_at if body.consent_at.tzinfo else body.consent_at.replace(tzinfo=UTC)
+        if ts > datetime.now(UTC):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent_at cannot be in the future")
     try:
         patient, lead, deduped = await upsert_patient_and_lead(
             db,
@@ -128,6 +140,8 @@ async def create_lead(body: LeadCreateBody, identity: CurrentIdentity, db: Db) -
             campaign=body.campaign,
             score=body.score,
             consent_source=body.consent_source,
+            consent_proof=body.consent_proof,
+            consent_at=body.consent_at,
             for_whom=body.for_whom,
             relation=body.relation,
             patient_age=body.patient_age,
@@ -137,6 +151,46 @@ async def create_lead(body: LeadCreateBody, identity: CurrentIdentity, db: Db) -
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     await db.commit()
     return {**serialize_lead(lead, patient), "deduped": deduped}
+
+
+@router.patch("/leads/{lead_id}/consent", dependencies=[Depends(require_csrf)])
+async def record_lead_consent(
+    lead_id: str, body: ConsentUpdateBody, identity: CurrentIdentity, db: Db
+) -> dict:
+    require_role(identity, *CRM_WRITERS)
+    clinic = require_clinic(identity)
+    row = (
+        await db.execute(
+            select(Lead, Patient)
+            .join(Patient, Lead.patient_id == Patient.id)
+            .where(Lead.id == lead_id, Lead.clinic_id == clinic.id, Patient.clinic_id == clinic.id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead not found")
+    lead, patient = row
+    clean_proof = body.consent_proof.strip()
+    if len(clean_proof) < 3:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent_proof must be non-empty")
+    consent_at = body.consent_at or datetime.now(UTC)
+    if consent_at.tzinfo is None:
+        consent_at = consent_at.replace(tzinfo=UTC)
+    if consent_at > datetime.now(UTC):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "consent_at cannot be in the future")
+    lead.consent_source = body.consent_source
+    lead.consent_proof = clean_proof[:250]
+    lead.consent_at = consent_at
+    db.add(
+        LeadEvent(
+            clinic_id=clinic.id,
+            lead_id=lead.id,
+            actor_user_id=identity.user.id,
+            event_type="consent_recorded",
+            detail=f"Source: {lead.consent_source} ({lead.consent_proof})",
+        )
+    )
+    await db.commit()
+    return serialize_lead(lead, patient)
 
 
 @router.get("/leads/{lead_id}")
@@ -627,7 +681,7 @@ async def run_lead_import(
     seen_phones: set[str] = set()
     created_count = 0
     rejected: list[dict] = []
-    known_fields = {"name", "phone", "city", "specialty", "campaign", "notes"}
+    known_fields = {"name", "phone", "city", "specialty", "campaign", "notes", "consent_proof"}
 
     for row in rows:
         d = row.data
@@ -662,6 +716,7 @@ async def run_lead_import(
         if sensitive_extra:
             extra_str = "; ".join(f"{k}: {v}" for k, v in sensitive_extra.items())
             combined_notes = f"{combined_notes}\n{extra_str}".strip() if combined_notes else extra_str
+        row_proof = (mapped.get("consent_proof") or "").strip() or None
         try:
             await upsert_patient_and_lead(
                 db,
@@ -675,8 +730,9 @@ async def run_lead_import(
                 notes=combined_notes or None,
                 source="excel_import",
                 consent_source="form",
+                consent_proof=row_proof,
                 custom_fields=custom,
-                queued_for_call=add_to_calling_queue,
+                queued_for_call=bool(add_to_calling_queue and row_proof),
             )
             created_count += 1
         except ValueError as exc:

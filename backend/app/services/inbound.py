@@ -9,7 +9,10 @@ from app.models.identity import Clinic
 from app.models.queue import CallJob
 from app.models.voice_calls import Callback, PhoneNumber
 from app.services.crm import upsert_patient_and_lead
-from app.services.queue_compliance import is_inside_calling_window
+from app.services.queue_compliance import (
+    has_verified_lead_consent,
+    is_inside_calling_window,
+)
 from app.services.templates import default_clinic_settings
 from app.services.voice_calls import AdmissionError, admit_inbound_call
 from sqlalchemy import select
@@ -29,7 +32,12 @@ def should_ai_answer_inbound(
 
 
 async def _identify_or_create_caller(
-    db: AsyncSession, *, clinic_id: str, caller_phone: str, now_utc: datetime
+    db: AsyncSession,
+    *,
+    clinic_id: str,
+    caller_phone: str,
+    now_utc: datetime,
+    call_proof: str = "inbound_call",
 ) -> tuple[Patient, Lead, list[Appointment], bool]:
     e164 = normalize_indian_phone(caller_phone)
     p_hash = phone_lookup_hash(clinic_id, e164)
@@ -48,6 +56,8 @@ async def _identify_or_create_caller(
             phone=e164,
             source="inbound_call",
             consent_source="called_us",
+            consent_proof=call_proof,
+            consent_at=now_utc,
         )
         return patient, lead, [], True
 
@@ -68,7 +78,13 @@ async def _identify_or_create_caller(
             phone=e164,
             source="inbound_call",
             consent_source="called_us",
+            consent_proof=call_proof,
+            consent_at=now_utc,
         )
+    elif not has_verified_lead_consent(lead):
+        lead.consent_source = "called_us"
+        lead.consent_proof = call_proof[:250]
+        lead.consent_at = now_utc
     upcoming = list(
         (
             await db.execute(
@@ -115,6 +131,15 @@ async def schedule_missed_inbound_callback(
         ).scalar_one_or_none()
         if existing_cb is not None and existing_job is not None:
             return existing_job, existing_cb
+    lead = (
+        await db.execute(
+            select(Lead).where(
+                Lead.id == lead_id, Lead.clinic_id == clinic_id, Lead.patient_id == patient_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not has_verified_lead_consent(lead):
+        raise ValueError("Lead lacks verified calling consent proof")
     job = CallJob(
         clinic_id=clinic_id,
         lead_id=lead_id,
@@ -187,7 +212,11 @@ async def handle_inbound_call(
     cfg = cfg_row.settings_json if cfg_row else default_clinic_settings()
 
     patient, lead, upcoming, is_new_caller = await _identify_or_create_caller(
-        db, clinic_id=clinic.id, caller_phone=caller_phone, now_utc=now
+        db,
+        clinic_id=clinic.id,
+        caller_phone=caller_phone,
+        now_utc=now,
+        call_proof=f"inbound_call:{voicelink_call_sid or clean_did or did}",
     )
 
     if missed:

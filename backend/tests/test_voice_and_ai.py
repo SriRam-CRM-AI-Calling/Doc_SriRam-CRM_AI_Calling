@@ -119,13 +119,25 @@ def test_phone_numbers_test_call_webhook_concurrency_and_isolation(voice_env):
     assert num.status_code == 201, num.text
 
     login(client, "admin-a@testmail.dev", "admin-password-123")
-    call1 = client.post("/api/calls/test", headers=csrf(client), json={"phone": "9876543210"})
+    assert (
+        client.post("/api/calls/test", headers=csrf(client), json={"phone": "9876543210"}).status_code
+        == 422
+    )
+    call1 = client.post(
+        "/api/calls/test",
+        headers=csrf(client),
+        json={"phone": "9876543210", "confirmed_own_or_test_number": True},
+    )
     assert call1.status_code == 201, call1.text
     cid = call1.json()["call_id"]
     assert call1.json()["recording_key"].endswith(f"/{cid}.wav")
 
     # Concurrency limit = 1 -> second call rejected with 409
-    call2 = client.post("/api/calls/test", headers=csrf(client), json={"phone": "9876543210"})
+    call2 = client.post(
+        "/api/calls/test",
+        headers=csrf(client),
+        json={"phone": "9876543210", "confirmed_own_or_test_number": True},
+    )
     assert call2.status_code == 409
 
     # Invalid hook_key rejected
@@ -211,6 +223,7 @@ def test_lead_call_blocked_on_opt_out_and_30_scripted_hinglish_turns(voice_env):
             "phone": "9812345678",
             "specialty": "Dental",
             "consent_source": "form",
+            "consent_proof": "web-form-sunita",
         },
     ).json()
 

@@ -181,7 +181,7 @@ class CallMediaBridge:
                 remaining = max(0, startup_deadline - time.monotonic())
                 try:
                     message = await asyncio.wait_for(self.websocket.receive(), timeout=remaining)
-                except asyncio.TimeoutError as error:
+                except TimeoutError as error:
                     logger.error("media_start_timeout call=%s messages=%s audio_bytes=%s",
                                  self.call_sid, self.received_messages, self.received_audio_bytes)
                     raise RuntimeError("Carrier audio stream did not start within 5 seconds") from error

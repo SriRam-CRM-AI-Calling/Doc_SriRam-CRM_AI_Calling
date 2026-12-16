@@ -1,5 +1,16 @@
 # Changes and Security Impact
 
+## 2026-12-16 — Consent Proof Enforcement, `test_call` Separation & Full Ruff Lint Cleanup
+- **Strict Pre-Dial Consent Proof Enforcement**:
+  - Updated `has_verified_lead_consent` and `check_dial_compliance` in [queue_compliance.py](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/backend/app/services/queue_compliance.py) to require `consent_source in VERIFIED_CONSENT_SOURCES`, `consent_at is not None`, and non-empty stripped `consent_proof` (plus clinic scoping) for every patient-lead call job, including worker retries.
+  - Removed implicit consent on manual `staff_entered` CRM leads (`crm.py` API & service) when `consent_proof` is absent; added `PATCH /api/clinic/leads/{lead_id}/consent` to record explicit consent evidence (`LeadEvent(event_type="consent_recorded")`), and ensured CSV/XLSX import sets `queued_for_call` only when `consent_proof` is mapped and non-empty.
+  - Enforced consent proof across all enqueue paths: `POST /api/clinic/leads/{lead_id}/call`, `POST /api/v1/calls`, `create_campaign`, `control_campaign("start")`, automations (`schedule_due_reminders`, `broadcast_doctor_delay`, `schedule_visit_followups`, `create_recall_campaign`), `ingest_lead_and_enqueue` (Meta/Google/Website hooks), and `schedule_missed_inbound_callback`.
+  - Updated CRM and Setup Wizard UI ([CrmWorkspace.tsx](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/frontend/src/CrmWorkspace.tsx), [ClinicSetupWizard.tsx](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/frontend/src/ClinicSetupWizard.tsx)) for `consent_proof` capture, inline saving, and test-number confirmation.
+- **Dedicated `test_call` Modeling**:
+  - Removed synthetic `test_call:<user_id>` `Patient`/`Lead` creation from `POST /api/calls/test`; made `CallJob.lead_id` and `CallJob.patient_id` nullable for `job_type='test_call'` (`0017_consent_proof_test_calls.py` with `ck_call_jobs_lead_required`), requiring `confirmed_own_or_test_number=True` and `clinic_admin` membership while still checking `DndNumber` and `Patient` opt-out/DND records.
+- **Ruff Lint Coverage**:
+  - Fixed all 7 Ruff findings in `app/voice/g711.py`, `app/voice/media_bridge.py`, `app/voice/voicelink_client.py`, and `tests/legacy/test_voicelink.py`, removed `extend-exclude` from [pyproject.toml](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/backend/pyproject.toml), and updated the `Makefile` `lint` target to include active voice files and tests.
+
 ## 2026-12-15 — M0–M16 Second Review Remediation (17 Issues)
 - **Live Voice Stream & Dial Queuing**:
   - Added [live_session.py](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/backend/app/ai/live_session.py) (`GeminiLiveSession`) and wired `voicelink_stream` (`create_live_session`) to forward inbound caller mu-law audio -> Gemini Live -> agent mu-law audio, barge-in, mid-call DB tool execution, and encrypted transcript persistence.

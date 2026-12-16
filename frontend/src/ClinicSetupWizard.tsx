@@ -98,6 +98,7 @@ export function ClinicSetupWizard() {
   const [previewType, setPreviewType] = useState<(typeof CALL_TYPES)[number]>("new_lead");
   const [previewText, setPreviewText] = useState("");
   const [testPhone, setTestPhone] = useState("");
+  const [testConfirmed, setTestConfirmed] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -307,7 +308,8 @@ export function ClinicSetupWizard() {
           </div>
           <div className="inline-form">
             <label>Test call number<input placeholder="+919876543210" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} /></label>
-            <button type="button" className="button-primary" disabled={!testPhone} onClick={() => void runAction(() => api("/api/calls/test", "POST", { phone: testPhone }), "Test call queued.")}>Test call</button>
+            <label><input type="checkbox" checked={testConfirmed} onChange={(e) => setTestConfirmed(e.target.checked)} /> I confirm this is my own/test number</label>
+            <button type="button" className="button-primary" disabled={!testPhone || !testConfirmed} onClick={() => void runAction(() => api("/api/calls/test", "POST", { phone: testPhone, confirmed_own_or_test_number: true }), "Test call queued.")}>Test call</button>
           </div>
           {previewText && <pre>{previewText}</pre>}
         </div>
