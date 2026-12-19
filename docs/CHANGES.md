@@ -1,5 +1,11 @@
 # Changes and Security Impact
 
+## 2026-12-18 — Healthcare Workspace Experience
+- Reorganized the clinic frontend into a grouped, responsive healthcare workspace with a data-backed overview and clinic-specific setup flow.
+- Added views over existing clinic-scoped tasks, callbacks, doctor alerts, automation settings, and lead-source outcomes. Mutations use the existing authenticated clinic APIs and CSRF handling in `api.ts`.
+- Kept admin-only setup, integrations, WhatsApp configuration, API keys, wallet, and team management behind role-aware navigation. Server authorization remains enforced by the existing routes.
+- **Security impact:** No schema or provider credential handling changed. New screens do not persist patient data in browser storage. Clinic task details and call activity are shown only through existing authenticated APIs. No production access or external provider operation was performed.
+
 ## 2026-12-16 — Consent Proof Enforcement, `test_call` Separation & Full Ruff Lint Cleanup
 - **Strict Pre-Dial Consent Proof Enforcement**:
   - Updated `has_verified_lead_consent` and `check_dial_compliance` in [queue_compliance.py](file:///C:/Users/kr261/OneDrive/Desktop/DOC_CRM_AI_Calling/backend/app/services/queue_compliance.py) to require `consent_source in VERIFIED_CONSENT_SOURCES`, `consent_at is not None`, and non-empty stripped `consent_proof` (plus clinic scoping) for every patient-lead call job, including worker retries.

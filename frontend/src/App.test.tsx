@@ -31,6 +31,7 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
     if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "staff@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role }));
     if (url.endsWith("/api/clinic/users")) return Promise.resolve(response({ items: [{ id: "u2", email: "doctor@example.com", role: "doctor" }] }));
     if (url.endsWith("/api/clinic/dashboard")) return Promise.resolve(response({ calls_today: 0, connected_pct: 0, appointments_booked_by_ai: 0, hot_leads: 0 }));
+    if (url.endsWith("/api/clinic/tasks") || url.endsWith("/api/clinic/calls")) return Promise.resolve(response({ items: [] }));
     throw new Error(`unexpected request: ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -44,6 +45,7 @@ test.each(["clinic_admin", "receptionist", "doctor"])("%s sees only permitted cl
   }
   if (role !== "clinic_admin") expect(screen.getByRole("button", { name: "Settings" })).toBeDisabled();
   if (role === "clinic_admin") {
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByText("doctor@example.com")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Team members" })).toBeInTheDocument();
     expect(screen.getByLabelText("Temporary password")).toHaveAttribute("minlength", "12");
@@ -61,7 +63,6 @@ test("restores the initial session from refresh using the CSRF token", async () 
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Care Clinic" })).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith("/api/auth/refresh", expect.objectContaining({ method: "POST", credentials: "include", headers: expect.objectContaining({ "X-CSRF-Token": "refresh-token" }) }));
-  expect(fetchMock).toHaveBeenCalledTimes(3);
   document.cookie = "doccrm_csrf=; Max-Age=0";
 });
 
@@ -229,4 +230,43 @@ test("clinic_admin can open API & webhooks tab", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "API & webhooks" }));
   expect(await screen.findByRole("heading", { name: "Public API keys (v1)" })).toBeInTheDocument();
+});
+
+test("clinic admin can pause an existing healthcare journey", async () => {
+  let reminderEnabled = true;
+  const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "admin@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "clinic_admin" }));
+    if (url.endsWith("/api/clinic/settings") && options?.method === "PUT") {
+      const body = JSON.parse(String(options.body)) as { reminder_enabled: boolean };
+      reminderEnabled = body.reminder_enabled;
+      return Promise.resolve(response({ settings: { agent_name: "Asha", reminder_enabled: reminderEnabled } }));
+    }
+    if (url.endsWith("/api/clinic/settings")) return Promise.resolve(response({ settings: { agent_name: "Asha", reminder_enabled: reminderEnabled } }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Journeys" }));
+  expect(await screen.findByText("Appointment reminders")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: "Pause" })[0]);
+  expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
+  expect(reminderEnabled).toBe(false);
+  expect(fetchMock).toHaveBeenCalledWith("/api/clinic/settings", expect.objectContaining({ method: "PUT" }));
+});
+
+test("receptionist can resolve a clinic handoff from Needs a person", async () => {
+  let taskStatus = "open";
+  const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+    if (url.endsWith("/api/auth/me")) return Promise.resolve(response({ user: { id: "u1", email: "rec@example.com" }, clinic: { id: "c1", name: "Care Clinic", slug: "care", enabled: true }, role: "receptionist" }));
+    if (url.endsWith("/api/clinic/tasks/t1/resolve") && options?.method === "POST") { taskStatus = "resolved"; return Promise.resolve(response({ id: "t1", status: taskStatus })); }
+    if (url.endsWith("/api/clinic/tasks")) return Promise.resolve(response({ items: [{ id: "t1", title: "Patient needs a person", task_type: "handoff", details: null, assigned_role: "receptionist", status: taskStatus, created_at: "2026-12-18T10:00:00Z" }] }));
+    return Promise.resolve(response({ items: [] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Needs a person" }));
+  expect(await screen.findByText("Patient needs a person")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+  expect(await screen.findByText("No team tasks in this view.")).toBeInTheDocument();
+  expect(taskStatus).toBe("resolved");
 });

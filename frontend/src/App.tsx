@@ -1,13 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Clinic, type Role, type Session, type User } from "./api";
-import { ClinicWalletPanel, OwnerBillingPanel } from "./BillingWorkspace";
-import { CalendarWorkspace } from "./CalendarWorkspace";
-import { CallsWorkspace } from "./CallsWorkspace";
-import { CampaignsWorkspace } from "./CampaignsWorkspace";
-import { ClinicSetupWizard } from "./ClinicSetupWizard";
-import { CrmWorkspace } from "./CrmWorkspace";
-import { IntegrationsWorkspace } from "./IntegrationsWorkspace";
-import { ClinicPlatformApiPanel } from "./PlatformApiWorkspace";
+import { OwnerBillingPanel } from "./BillingWorkspace";
+import { ClinicWorkspace } from "./ClinicWorkspace";
 
 type OwnerTemplate = { id: string; call_type: string; version: number; prompt_text: string; tools: string[]; outcomes: string[] };
 type PhoneNumberItem = { id: string; did: string; clinic_id: string | null; channels: number; inbound_enabled: boolean; outbound_enabled: boolean; active: boolean };
@@ -223,43 +217,13 @@ function roleLabel(role: Role) {
   return ({ platform_owner: "Platform owner", clinic_admin: "Clinic admin", receptionist: "Receptionist", doctor: "Doctor" } as const)[role];
 }
 
-function DashboardCards() {
-  const [stats, setStats] = useState({ calls_today: 0, connected_pct: 0, appointments_booked_by_ai: 0, hot_leads: 0 });
-  useEffect(() => {
-    void api<typeof stats>("/api/clinic/dashboard").then(setStats).catch(() => {});
-  }, []);
-  return <div className="inline-form">
-    <div className="card"><strong>{stats.calls_today}</strong><p className="muted">Calls today</p></div>
-    <div className="card"><strong>{stats.connected_pct}%</strong><p className="muted">Connected %</p></div>
-    <div className="card"><strong>{stats.appointments_booked_by_ai}</strong><p className="muted">Booked by AI</p></div>
-    <div className="card"><strong>{stats.hot_leads}</strong><p className="muted">Hot leads</p></div>
-  </div>;
-}
-
-function Workspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
-  const owner = session.role === "platform_owner";
-  const [section, setSection] = useState<"dashboard" | "leads" | "patients" | "appointments" | "calls" | "campaigns" | "settings">(session.role === "clinic_admin" ? "settings" : "dashboard");
-  const [settingsTab, setSettingsTab] = useState<"team" | "wizard" | "integrations" | "wallet" | "api">("team");
+function OwnerWorkspace({ session, onLogout }: { session: Session; onLogout: () => Promise<void> }) {
   const [logoutError, setLogoutError] = useState("");
-  return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">+</span><div><strong>Doctor CRM</strong><small>AI CALLING</small></div></div>
-    <p className="nav-caption">NAVIGATION</p><nav aria-label="Main navigation">
-      {!owner && <>
-        <button className={section === "dashboard" ? "nav-link selected" : "nav-link"} onClick={() => setSection("dashboard")}>Dashboard</button>
-        <button className={section === "leads" ? "nav-link selected" : "nav-link"} onClick={() => setSection("leads")}>Leads</button>
-        <button className={section === "patients" ? "nav-link selected" : "nav-link"} onClick={() => setSection("patients")}>Patients</button>
-        <button className={section === "appointments" ? "nav-link selected" : "nav-link"} onClick={() => setSection("appointments")}>Appointments</button>
-        <button className={section === "calls" ? "nav-link selected" : "nav-link"} onClick={() => setSection("calls")}>Calls</button>
-        <button className={section === "campaigns" ? "nav-link selected" : "nav-link"} onClick={() => setSection("campaigns")}>Campaigns</button>
-        <button className={section === "settings" ? "nav-link selected" : "nav-link"} disabled={session.role !== "clinic_admin"} title={session.role === "clinic_admin" ? undefined : "Coming soon"} onClick={() => setSection("settings")}>Settings</button>
-      </>}
-      {owner && <button className="nav-link selected">Clinics</button>}
-    </nav><div className="sidebar-bottom"><span className="role-chip">{roleLabel(session.role)}</span><small>{session.user.email}</small></div></aside>
-    <div className="main-column"><header className="topbar"><div><span className="eyebrow">{owner ? "OWNER CONSOLE" : "CLINIC WORKSPACE"}</span><h1>{owner ? "Platform overview" : session.clinic?.name ?? "Clinic workspace"}</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
+  return <div className="app-shell"><aside className="sidebar"><div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">✚</span><div><strong>Doctor CRM</strong><small>PLATFORM</small></div></div>
+    <nav aria-label="Main navigation"><div className="nav-group"><p className="nav-caption">MANAGE</p><button className="nav-link selected">Clinics</button></div></nav><div className="sidebar-bottom"><span className="role-chip">{roleLabel(session.role)}</span><small>{session.user.email}</small></div></aside>
+    <div className="main-column"><header className="topbar"><div><span className="eyebrow">OWNER CONSOLE</span><h1>Platform overview</h1></div><button className="button-subtle" onClick={() => void onLogout().catch(() => setLogoutError("Could not sign out. Please try again."))}>Sign out</button></header>
       {logoutError && <ErrorMessage message={logoutError} />}
-      {owner ? <OwnerConsole /> : section === "campaigns" ? <CampaignsWorkspace role={session.role} /> : section === "calls" ? <CallsWorkspace /> : section === "appointments" ? <CalendarWorkspace role={session.role} /> : section === "leads" || section === "patients" ? <CrmWorkspace role={session.role} initialTab={section} /> : session.role === "clinic_admin" && section === "settings" ? <>
-        <div className="content-area inline-form"><button className={settingsTab === "team" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("team")}>Team members</button><button className={settingsTab === "wizard" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wizard")}>Clinic setup wizard</button><button className={settingsTab === "integrations" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("integrations")}>Integrations &amp; sources</button><button className={settingsTab === "wallet" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("wallet")}>Wallet &amp; billing</button><button className={settingsTab === "api" ? "button-primary" : "button-subtle"} onClick={() => setSettingsTab("api")}>API &amp; webhooks</button></div>
-        {settingsTab === "team" ? <ClinicUsers /> : settingsTab === "wizard" ? <ClinicSetupWizard /> : settingsTab === "integrations" ? <IntegrationsWorkspace /> : settingsTab === "wallet" ? <ClinicWalletPanel /> : <ClinicPlatformApiPanel />}
-      </> : <section className="content-area"><div className="section-heading"><div><p className="eyebrow">{roleLabel(session.role).toUpperCase()}</p><h2>Dashboard</h2></div></div><DashboardCards /></section>}
+      <OwnerConsole />
     </div></div>;
 }
 
@@ -280,5 +244,7 @@ export default function App() {
   if (auth.kind === "loading") return <main className="center-state" role="status">Loading your workspace…</main>;
   if (auth.kind === "error") return <main className="center-state"><ErrorMessage message="Could not connect to the clinic workspace." /><button className="button-primary" onClick={() => void loadSession(true)}>Try again</button></main>;
   if (auth.kind === "signed_out") return <Login onLogin={() => loadSession(false)} />;
-  return <Workspace session={auth.session} onLogout={logout} />;
+  return auth.session.role === "platform_owner"
+    ? <OwnerWorkspace session={auth.session} onLogout={logout} />
+    : <ClinicWorkspace session={auth.session} onLogout={logout} usersPanel={<ClinicUsers />} />;
 }

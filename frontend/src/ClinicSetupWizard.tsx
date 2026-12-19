@@ -41,8 +41,8 @@ const STEPS = [
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CALL_TYPES = ["new_lead", "inbound", "reminder", "delay", "post_care", "review", "recall"] as const;
 
-export function ClinicSetupWizard() {
-  const [step, setStep] = useState(0);
+export function ClinicSetupWizard({ initialStep = 0 }: { initialStep?: number }) {
+  const [step, setStep] = useState(initialStep);
   const [error, setError] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -167,26 +167,30 @@ export function ClinicSetupWizard() {
     }
   }
 
+  const completedSteps = [branches.length > 0, doctors.length > 0, services.length > 0, schedules.length > 0, settingsVersion > 0, faqs.length > 0];
+  const completedCount = completedSteps.filter(Boolean).length;
+
   return (
     <section className="content-area" aria-label="Clinic onboarding wizard">
       <div className="section-heading">
         <div>
           <p className="eyebrow">ONBOARDING WIZARD</p>
           <h2>Clinic setup</h2>
+          <p className="muted">Add your clinic details, availability and safe AI instructions. You can return to any step.</p>
         </div>
-        <span className="count-pill">Settings v{settingsVersion}</span>
+        <span className="count-pill">{completedCount} of {STEPS.length} sections ready</span>
       </div>
-      <div className="inline-form" role="tablist" aria-label="Setup steps">
+      <div className="setup-steps" role="tablist" aria-label="Setup steps">
         {STEPS.map((label, idx) => (
           <button
             key={label}
             type="button"
             role="tab"
             aria-selected={step === idx}
-            className={step === idx ? "button-primary" : "button-subtle"}
+            className={step === idx ? "setup-step active" : "setup-step"}
             onClick={() => setStep(idx)}
           >
-            {label}
+            <span aria-hidden="true">{completedSteps[idx] ? "✓" : idx + 1}</span>{label}
           </button>
         ))}
       </div>
@@ -333,6 +337,7 @@ export function ClinicSetupWizard() {
           <ul>{faqs.map((f) => <li key={f.id}><strong>{f.question}</strong>: {f.answer} <button type="button" className="button-subtle" onClick={() => void runAction(() => api(`/api/clinic/faqs/${encodeURIComponent(f.id)}`, "DELETE"), "FAQ removed.")}>Remove</button></li>)}</ul>
         </div>
       )}
+      <div className="setup-footer"><button className="button-subtle" disabled={step === 0} onClick={() => setStep((current) => current - 1)}>Back</button><button className="button-primary" disabled={step === STEPS.length - 1} onClick={() => setStep((current) => current + 1)}>Continue</button></div>
     </section>
   );
 }
