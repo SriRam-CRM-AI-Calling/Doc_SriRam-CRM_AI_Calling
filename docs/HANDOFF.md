@@ -1,6 +1,12 @@
 # Handoff
 
-## Branch and State
+## Healthcare workspace experience (current)
+- Branch: `codex/healthcare-workspace-experience`
+- Clinic UI now starts on a real-data overview and groups existing operations in one responsive workspace. New team tasks/callbacks/alerts, journey controls, and source analytics use existing authenticated, clinic-scoped APIs. The clinic setup wizard has a visible section progress stepper.
+- Verification: backend pytest **59 passed, 1 skipped**; frontend Vitest **19 passed**; `npm run build`, Ruff, and `git diff --check` passed. Database-backed tests used the existing local Docker PostgreSQL instance. No backend schema, API, or production environment was changed in this module.
+- Next work is listed under `Needs later` in `docs/PROGRESS.md`. In particular, the current product does not yet have Waca-style two-way inbox, builder, chatbot, app marketplace, or visual journey editor.
+
+## Previous Branch and State
 - Repository: `C:\Users\kr261\OneDrive\Desktop\DOC_CRM_AI_Calling`
 - Branch: `fix/m5-m10-review-remediation`
 - Status: Consent proof enforcement across all calling/enqueue paths, separate `test_call` modeling (`0017_consent_proof_test_calls`), and full Ruff lint coverage/fixes are complete and locally verified.

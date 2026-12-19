@@ -1,6 +1,24 @@
 # Project Progress
 
-## Current branch: M0–M16 Audit & Production-Readiness Remediation (`fix/m5-m10-review-remediation`)
+## Current branch: Healthcare workspace experience (`codex/healthcare-workspace-experience`)
+Status: Clinic-facing UI now presents the existing CRM capabilities as a connected healthcare workspace. Locally verified: 59 passed, 1 skipped backend pytest; 19 passed frontend Vitest; frontend production build passed; Ruff clean; `git diff --check` clean. External provider workflows remain unverified.
+
+### Implemented in this module
+- Replaced the scattered clinic navigation with a dark, responsive workspace grouped around Daily work, Automation, Connections, and Clinic configuration. The platform owner console remains separate.
+- Added an overview using real dashboard, task, and call APIs, with empty states, error messaging, and direct paths to leads, calendar, setup, and sources.
+- Added one team work view for clinic tasks, callbacks, and doctor alerts; task resolution and callback completion use existing authenticated clinic APIs.
+- Added healthcare journey cards backed by the existing clinic setting toggles, plus source analytics backed by the existing source report API.
+- Made the six-part clinic setup wizard easier to navigate with section progress and Back/Continue controls. Added role-aware navigation and frontend tests for journey toggling and handoff resolution.
+
+### Needs later
+- A true two-way WhatsApp conversations inbox and website chatbot. Current WhatsApp module covers sender/template configuration and automated messages.
+- A visual journey builder and a natural-language workspace builder. Current journeys expose the five implemented healthcare automation toggles.
+- A broader connected-app catalogue and OAuth flows. Current lead sources are Meta Lead Ads, Google lead webhook, website webhook, and existing Sheets export; provider credentials and live integration verification are still required.
+- A dedicated AI agent test lab with chat/audio simulation. Current setup has prompt preview and a queued own-number test call.
+- More granular customer segmentation/pipeline UX and an end-to-end clinic signup flow. Existing CRM is lead/patient based and setup begins after clinic/user provisioning.
+- Live provider verification for VoiceLink, Vertex AI Gemini Live, Meta WhatsApp, Meta Lead Ads, and Google Sheets before any production use.
+
+## Previous branch: M0–M16 Audit & Production-Readiness Remediation (`fix/m5-m10-review-remediation`)
 Status: Consent proof enforcement (`0017_consent_proof_test_calls`), `test_call` separation, and full Ruff lint cleanup implemented and locally verified (**59 passed, 1 skipped** backend pytest, **17 passed** Vitest, `tsc -b && vite build` passed, Ruff `All checks passed!`, Compose `api`/`worker` rebuilt and `alembic check` clean at `0017_consent_proof_test_calls (head)`). Live VoiceLink, Vertex AI Gemini Live, Meta, and Google Sheets external provider calls remain unverified without live credentials.
 
 ### Remediated (Consent proof & Ruff lint pass — 2026-12-16)
