@@ -1,5 +1,8 @@
 # Project Progress
 
+## Staging bootstrap correction
+- Fixed the staging workflow's nonexistent `frontend` service reference and the staging guide's nonexistent environment template. The EC2 host still needs `/opt/doccrm`, a private `infra/.env`, GitHub repo access, DNS, and GitHub Actions SSH secrets before staging can deploy.
+
 ## Current branch: Healthcare workspace experience (`codex/healthcare-workspace-experience`)
 Status: Clinic-facing UI now presents the existing CRM capabilities as a connected healthcare workspace. Locally verified: 59 passed, 1 skipped backend pytest; 19 passed frontend Vitest; frontend production build passed; Ruff clean; `git diff --check` clean. External provider workflows remain unverified.
 

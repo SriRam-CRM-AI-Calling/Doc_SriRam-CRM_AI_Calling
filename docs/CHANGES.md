@@ -1,5 +1,10 @@
 # Changes and Security Impact
 
+## 2026-12-20 — Staging bootstrap corrections
+- Updated the staging workflow to build and start `caddy`, the actual frontend-serving Compose service, rather than a nonexistent `frontend` service.
+- Corrected the staging guide to copy the existing environment example and explicitly replace development settings before starting containers.
+- **Security impact:** The guide now requires a non-example database password and staging-specific public URL and CORS origin. No credentials were committed.
+
 ## 2026-12-18 — Healthcare Workspace Experience
 - Reorganized the clinic frontend into a grouped, responsive healthcare workspace with a data-backed overview and clinic-specific setup flow.
 - Added views over existing clinic-scoped tasks, callbacks, doctor alerts, automation settings, and lead-source outcomes. Mutations use the existing authenticated clinic APIs and CSRF handling in `api.ts`.

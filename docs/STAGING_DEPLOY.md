@@ -42,9 +42,11 @@ sudo mkdir -p /opt/doccrm && sudo chown ubuntu:ubuntu /opt/doccrm
 git clone <YOUR_PRIVATE_GITHUB_REPO_URL> /opt/doccrm
 cd /opt/doccrm
 
-cp infra/.env.prod.example infra/.env
+cp infra/.env.example infra/.env
 chmod 600 infra/.env
 ```
+Before starting containers, replace the development values in `infra/.env`: set `ENVIRONMENT=staging`, `APP_DOMAIN=clinicapp-qa.bsgdigitalmedia.com`, `PUBLIC_BASE_URL=https://clinicapp-qa.bsgdigitalmedia.com`, `CORS_ORIGINS=https://clinicapp-qa.bsgdigitalmedia.com`, and the credentials below. Never use the example database password on EC2.
+
 Generate strong secrets and fill `infra/.env`:
 - `JWT_SECRET`: `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`
 - `ENCRYPTION_KEY`: `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`

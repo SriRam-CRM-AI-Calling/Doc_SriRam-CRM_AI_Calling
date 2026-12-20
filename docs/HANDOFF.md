@@ -1,5 +1,9 @@
 # Handoff
 
+## Staging bootstrap correction
+- Staging workflow now builds/starts `api`, `worker`, and `caddy` after migration. Staging guide uses `infra/.env.example` as the template and requires replacing development settings before container startup.
+- The reported EC2 shell had no `/opt/doccrm` directory and the staging DNS name did not resolve; those are outstanding infrastructure setup steps.
+
 ## Healthcare workspace experience (current)
 - Branch: `codex/healthcare-workspace-experience`
 - Clinic UI now starts on a real-data overview and groups existing operations in one responsive workspace. New team tasks/callbacks/alerts, journey controls, and source analytics use existing authenticated, clinic-scoped APIs. The clinic setup wizard has a visible section progress stepper.

@@ -51,7 +51,7 @@ jobs:
             git fetch origin main
             git checkout main
             git pull --ff-only origin main
-            docker compose --env-file infra/.env -f infra/docker-compose.prod.yml build api worker frontend
+            docker compose --env-file infra/.env -f infra/docker-compose.prod.yml build api worker caddy
             docker compose --env-file infra/.env -f infra/docker-compose.prod.yml up -d postgres
             docker compose --env-file infra/.env -f infra/docker-compose.prod.yml run --rm api python -m alembic -c /srv/doc-crm/backend/alembic.ini upgrade head
-            docker compose --env-file infra/.env -f infra/docker-compose.prod.yml up -d api worker frontend caddy
+            docker compose --env-file infra/.env -f infra/docker-compose.prod.yml up -d api worker caddy
