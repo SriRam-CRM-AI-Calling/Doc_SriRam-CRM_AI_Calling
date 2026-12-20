@@ -9,10 +9,12 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    env:
+      PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
     steps:
       - uses: actions/checkout@v4
       - name: Deploy via SSH to production EC2
-        if: ${{ secrets.PROD_SSH_HOST != '' }}
+        if: ${{ env.PROD_SSH_HOST != '' }}
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.PROD_SSH_HOST }}
