@@ -47,7 +47,7 @@ jobs:
           key: ${{ secrets.STAGING_SSH_KEY }}
           script: |
             set -euo pipefail
-            cd /opt/doccrm
+            cd /home/ubuntu/Doc_SriRam-CRM_AI_Calling
             git fetch origin main
             git checkout main
             git pull --ff-only origin main

@@ -157,3 +157,8 @@ Implemented the Meta Cloud API transport, encrypted clinic sender setup, six cli
 
 Final regression and module commit are pending after the owner's handoff request. No live send was made.
 
+# Signup and Google sign-in
+- Added public email/password signup that creates a clinic workspace and clinic-admin membership; profile name and mobile are encrypted at rest.
+- Added Google Identity Services sign-in with server-side ID-token verification. Google sign-in stays hidden until `GOOGLE_CLIENT_ID` is configured.
+- Added migration `0018_signup_profile_fields` and aligned staging deploy workflow with the EC2 repository path reported by the operator.
+- Security impact: public signup only grants clinic_admin in a newly-created clinic; Google tokens are verified against the configured OAuth client ID; no Google token or raw mobile is persisted.

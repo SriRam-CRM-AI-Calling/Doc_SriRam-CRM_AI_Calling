@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Clinic, type Role, type Session, type User } from "./api";
 import { OwnerBillingPanel } from "./BillingWorkspace";
 import { ClinicWorkspace } from "./ClinicWorkspace";
@@ -8,40 +8,96 @@ type PhoneNumberItem = { id: string; did: string; clinic_id: string | null; chan
 
 type AuthState = { kind: "loading" } | { kind: "signed_out" } | { kind: "error" } | { kind: "signed_in"; session: Session };
 
+declare global {
+  interface Window {
+    google?: { accounts: { id: { initialize: (options: { client_id: string; callback: (response: { credential: string }) => void }) => void; renderButton: (element: HTMLElement, options: Record<string, string>) => void } } };
+  }
+}
+
 function ErrorMessage({ message }: { message: string }) {
   return <p className="notice-error" role="alert">{message}</p>;
 }
 
 function Login({ onLogin }: { onLogin: () => Promise<void> }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [fullName, setFullName] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [googleClientId, setGoogleClientId] = useState("");
+  const googleMount = useRef<HTMLDivElement>(null);
+  const googleHandler = useRef<(credential: string) => void>(() => undefined);
+
+  useEffect(() => {
+    let active = true;
+    void api<{ google_client_id: string }>("/api/auth/config").then((config) => {
+      if (active) setGoogleClientId(config.google_client_id);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!googleClientId || !googleMount.current) return;
+    const render = () => {
+      if (!window.google || !googleMount.current) return;
+      window.google.accounts.id.initialize({ client_id: googleClientId, callback: ({ credential }) => googleHandler.current(credential) });
+      googleMount.current.replaceChildren();
+      window.google.accounts.id.renderButton(googleMount.current, { theme: "outline", size: "large", text: "continue_with", shape: "pill", width: "400" });
+    };
+    if (window.google) render();
+    else {
+      let script = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+      if (!script) { script = document.createElement("script"); script.src = "https://accounts.google.com/gsi/client"; script.async = true; script.defer = true; document.head.append(script); }
+      script.addEventListener("load", render);
+      return () => script?.removeEventListener("load", render);
+    }
+  }, [googleClientId]);
+
+  async function googleSignIn(credential: string) {
+    setBusy(true); setError("");
+    try {
+      await api("/api/auth/google", "POST", { credential, business_name: mode === "register" ? businessName.trim() : undefined });
+      await onLogin();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Google sign-in could not complete.");
+    } finally { setBusy(false); }
+  }
+  googleHandler.current = (credential) => { void googleSignIn(credential); };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await api("/api/auth/login", "POST", { email: email.trim(), password });
+      if (mode === "register") {
+        await api("/api/auth/register", "POST", { full_name: fullName.trim(), business_name: businessName.trim(), email: email.trim(), password, mobile });
+      } else await api("/api/auth/login", "POST", { email: email.trim(), password });
       await onLogin();
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 401 ? "Email or password is incorrect." : "Could not sign in. Please try again.");
+      setError(cause instanceof ApiError ? cause.message : "Could not continue. Please try again.");
     } finally { setBusy(false); }
   }
 
-  return <main className="auth-shell">
-    <div className="brand-mark" aria-hidden="true">+</div>
-    <p className="eyebrow">PRIVATE CLINIC WORKSPACE</p>
-    <h1>Welcome back</h1>
-    <p className="muted">Sign in to your clinic workspace.</p>
-    <form className="card form-stack login-card" onSubmit={submit}>
-      <label>Email<input autoComplete="username" type="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <label>Password<input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-      {error && <ErrorMessage message={error} />}
-      <button className="button-primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-    </form>
-    <p className="auth-footer">Doctor CRM AI Calling</p>
+  return <main className="auth-shell auth-page">
+    <section className="auth-card card">
+      <header className="auth-heading"><div className="auth-brand">DOC <span>CRM</span></div><h1>{mode === "login" ? "Welcome back" : "Create your workspace"}</h1></header>
+      <div className="auth-body">
+        <div className="auth-tabs"><button type="button" className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(""); }}>Sign in</button><button type="button" className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(""); }}>Create account</button></div>
+        {googleClientId && <><div className="google-button" ref={googleMount} /><div className="auth-divider"><span>or continue with email</span></div></>}
+        <form className="form-stack auth-form" onSubmit={submit}>
+          {mode === "register" && <><label>Full name<input autoComplete="name" required minLength={2} maxLength={120} placeholder="Your full name" value={fullName} onChange={(event) => setFullName(event.target.value)} /></label><label>Business name<input autoComplete="organization" required minLength={2} maxLength={160} placeholder="Clinic or hospital name" value={businessName} onChange={(event) => setBusinessName(event.target.value)} /></label></>}
+          <label>Email address<input autoComplete="email" type="email" maxLength={254} required value={email} placeholder="you@example.com" onChange={(event) => setEmail(event.target.value)} /></label>
+          <label>Password<input autoComplete={mode === "login" ? "current-password" : "new-password"} type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} required value={password} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} onChange={(event) => setPassword(event.target.value)} /></label>
+          {mode === "register" && <label>Mobile number<input autoComplete="tel-national" type="tel" inputMode="numeric" minLength={10} maxLength={16} required placeholder="10-digit Indian mobile number" value={mobile} onChange={(event) => setMobile(event.target.value)} /><small className="auth-help">Enter 10 digits, without +91.</small></label>}
+          {error && <ErrorMessage message={error} />}
+          <button className="button-primary auth-submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
+        </form>
+      </div>
+    </section>
+    <p className="auth-footer">Doctor CRM · A calmer way to care</p>
   </main>;
 }
 

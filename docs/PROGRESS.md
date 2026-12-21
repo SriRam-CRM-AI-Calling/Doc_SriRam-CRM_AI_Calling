@@ -211,3 +211,15 @@ Status: Complete and verified on `codex/m1-tenancy-auth` (`46fd581`)
 
 - The owner requested handoff before final regression. A previous backend run passed 40 tests, but the latest consent/tenant/worker edits are unverified. See docs/HANDOFF.md.
 
+# Current module: Signup and Google sign-in
+Status: implementation in progress; requires Google OAuth web client ID and staging deployment.
+
+### Implemented
+- Added email/password workspace signup, encrypted name/mobile profile fields, clinic-admin membership and clinic defaults.
+- Added Google Identity Services sign-in with verified ID-token handling and a configurable client ID.
+- Redesigned signed-out view as responsive sign-in/create-account page and pointed staging workflow to the existing EC2 checkout.
+- Added Alembic migration `0018_signup_profile_fields`.
+
+### Needs later
+- Configure Google OAuth web client ID in staging `infra/.env` and allow `https://crm.doc.bsgdigitalmedia.com` as an authorized origin.
+- Push and deploy migration `0018` to staging after Git write access is available.

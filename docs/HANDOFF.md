@@ -26,3 +26,8 @@
 
 ## Production Gate (Not Run Locally — External Providers)
 - Live VoiceLink dial/stream/webhook execution (and confirming VoiceLink's exact production HMAC header contract), live Vertex AI Gemini Live WebSocket audio streaming, live Meta Cloud API/WhatsApp webhooks, and live Google Sheets API appends require real external provider credentials/endpoints before production go-live.
+# Signup and Google sign-in
+- Public email/password signup provisions a clinic and clinic_admin membership. Name and mobile fields are encrypted. Google Identity Services validates ID tokens server-side.
+- Google sign-in remains hidden unless `GOOGLE_CLIENT_ID` is configured. For staging, add the OAuth client ID to `/home/ubuntu/Doc_SriRam-CRM_AI_Calling/infra/.env`; register `https://crm.doc.bsgdigitalmedia.com` as an authorized JavaScript origin in Google Cloud Console.
+- Migration `0018_signup_profile_fields` must be applied by the staging deploy. GitHub Actions staging checkout path now matches the server's actual repo path.
+- Git feature branch/commit/push and deployment remain pending: this workspace allows edits but denies writes under `.git`; the Google OAuth client ID is also not yet configured.

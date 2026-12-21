@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,https://clinicapp.bsgdigitalmedia.com"
     trusted_proxy_ips: str = "127.0.0.1,::1"
     sentry_dsn: str = ""
+    google_client_id: str = ""
     rate_limit_login_per_min: int = 30
     rate_limit_hooks_per_min: int = 120
     default_per_second_paise: int = 15
